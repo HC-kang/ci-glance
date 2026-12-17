@@ -17,7 +17,11 @@ Apple Silicon 맥과 macOS 13 이상이 필요하다. 연결에는 [GitHub CLI](
 3. Applications 폴더에서 CI Glance를 연다. 처음 열 때 macOS가 막으면 시스템 설정의 「개인정보 보호 및 보안」에서 「그래도 열기」를 누른다.
 4. 메뉴 막대에 생긴 아이콘을 누르고, 아래 「연결」대로 계정과 조직을 고른다.
 
-![dmg 창](docs/images/dmg.png)
+| 라이트 모드 | 다크 모드 |
+|---|---|
+| ![라이트 모드의 dmg 창](docs/images/dmg-light.png) | ![다크 모드의 dmg 창](docs/images/dmg.png) |
+
+Finder는 아이콘 이름을 라이트 모드에서 검정, 다크 모드에서 흰색으로 그린다. 그래서 dmg 바탕의 이름 줄은 두 색 모두 대비 4.3 이상이 되는 중간 밝기로 칠한다. `scripts/make-dmg-background.swift`가 그림을 만들 때 이 대비를 재고, 4.0보다 낮으면 실패한다.
 
 앱은 Apple 개발자 인증서 없이 ad-hoc으로 서명한다. 그래서 브라우저로 받은 앱은 macOS가 처음 한 번 막는다. 터미널을 쓴다면 「그래도 열기」 대신 `xattr -dr com.apple.quarantine /Applications/CIGlance.app`을 실행해도 된다.
 
