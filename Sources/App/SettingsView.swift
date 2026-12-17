@@ -26,14 +26,14 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 Image(nsImage: NSApp.applicationIconImage).resizable()
                     .frame(width: 48, height: 48).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("CI Glance").font(.system(size: 19, weight: .bold, design: .rounded))
+                VStack(alignment: .leading, spacing: Style.tight) {
+                    Text("CI Glance").font(Style.title)
                     Text(monitor.prefs.isConfigured ? monitor.glance.text : "계정을 확인하고 조직을 고르세요.")
-                        .font(.callout).foregroundColor(.secondary)
+                        .font(Style.detail).foregroundColor(Style.secondary)
                 }
                 Spacer()
             }
-            .padding(.horizontal, 18).padding(.vertical, 12)
+            .padding(.horizontal, Style.inset).padding(.vertical, 12)
             Picker("설정 구역", selection: $page) {
                 ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
@@ -113,7 +113,7 @@ struct SettingsView: View {
             HStack {
                 Text("1. GitHub 계정")
                 Spacer()
-                Button("다시 불러오기") { reload += 1 }.buttonStyle(.borderless).font(.callout)
+                Button("다시 불러오기") { reload += 1 }.buttonStyle(.borderless).font(Style.detail)
             }
         }
     }
@@ -332,7 +332,7 @@ struct SettingsView: View {
             LabeledContent("지난 1시간에 보낸 요청", value: "\(monitor.usage.sent)번")
             LabeledContent("그중 한도를 쓴 요청", value: "\(monitor.usage.counted)번")
             if let rate = monitor.usage.rate {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Style.gap) {
                     LabeledContent("남은 한도", value: "\(rate.limit)번 중 \(rate.remaining)번")
                     ProgressView(value: Double(rate.remaining), total: Double(max(1, rate.limit)))
                         .accessibilityLabel("남은 호출 한도")
@@ -344,6 +344,6 @@ struct SettingsView: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(Style.detail).foregroundColor(Style.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }
