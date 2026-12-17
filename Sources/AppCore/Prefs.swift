@@ -17,6 +17,12 @@ struct Prefs: Codable, Equatable {
     var manualBranches = "main"
     var notify = true
     var quiet = QuietHours()
+    var reviews: [String: Date] = [:]
+
+    mutating func pruneReviews(at now: Date) {
+        let cutoff = now.addingTimeInterval(-31 * 86_400)
+        reviews = reviews.filter { $0.value > cutoff }
+    }
 
     func suggestedAccount(_ accounts: [String]) -> String? {
         guard method == .gh, account.isEmpty, owner.isEmpty, accounts.count == 1 else { return nil }

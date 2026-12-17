@@ -85,13 +85,15 @@ enum Status {
         var deployUnknown: Bool
         var id: Int { run.id }
         var isActive: Bool { state.rank == 1 }
-        var needsAttention: Bool { isActive || isCurrent && state.rank < 3 }
+        var canReview: Bool { isCurrent && (state == .failed || state == .undeployed) }
+        var reviewed = false
+        var needsAttention: Bool { !reviewed && (isActive || isCurrent && state.rank < 3) }
     }
 
     static func isNewer(_ a: Run, than b: Run) -> Bool { (a.number, a.attempt) > (b.number, b.attempt) }
 
     /// 실행을 상태와 함께 화면 순서로 늘어놓는다.
-    static func items(_ runs: [Run], jobs: [Int: [Job]], rule: DeployRule) -> [Item] {
+    static func items(_ runs: [Run], jobs: [Int: [Job]], rule: DeployRule, reviews: [String: Date] = [:]) -> [Item] {
         var current: [Line: Run] = [:]
         for run in runs {
             // 취소와 건너뜀은 앞 결과를 덮지 않는다. 실패 뒤에 취소하면 여전히 실패다.
@@ -101,9 +103,12 @@ enum Status {
             current[line] = run
         }
         return runs.map { run in
-            Item(run: run, state: state(of: run, jobs: jobs[run.id], rule: rule),
-                 isCurrent: current[Line(run)]?.id == run.id,
-                 deployUnknown: !rule.keywords.isEmpty && run.conclusion == "success" && !run.isPullRequest && jobs[run.id] == nil)
+            var item = Item(run: run, state: state(of: run, jobs: jobs[run.id], rule: rule),
+                            isCurrent: current[Line(run)]?.id == run.id,
+                            deployUnknown: !rule.keywords.isEmpty && run.conclusion == "success"
+                                && !run.isPullRequest && jobs[run.id] == nil)
+            item.reviewed = item.canReview && reviews[run.reviewKey] != nil
+            return item
         }
         .sorted { a, b in
             let (x, y) = (a.needsAttention ? a.state.rank : 3, b.needsAttention ? b.state.rank : 3)
@@ -114,12 +119,13 @@ enum Status {
     }
 
     struct Summary: Equatable {
-        var failed = 0, running = 0, undeployed = 0, waiting = 0, deployUnknown = 0, total = 0
+        var failed = 0, running = 0, undeployed = 0, waiting = 0, deployUnknown = 0, total = 0, reviewed = 0
 
         init(_ items: [Item]) {
             running = items.filter(\.isActive).count
             for item in items where item.isCurrent {
                 total += 1
+                if item.reviewed { reviewed += 1; continue }
                 if item.deployUnknown { deployUnknown += 1 }
                 switch item.state {
                 case .failed: failed += 1
@@ -148,6 +154,7 @@ struct RunFilter: Equatable {
 /// 메뉴 막대에 보일 것. 색이 아니라 모양과 수로 나눈다.
 enum Glance: Equatable {
     case setup, lost, loading, quiet, good
+    indirect case reviewed(Int, alongside: Glance?)
     case busy(failed: Int, running: Int, undeployed: Int, waiting: Int, unsure: Int = 0)
     /// 나쁜 결과는 없지만, 확인하지 못한 것이 있어 모두 성공이라고 할 수 없다.
     case unsure(repos: Int, deploys: Int)
@@ -167,15 +174,19 @@ enum Glance: Equatable {
         } else {
             self = summary.total == 0 ? .quiet : .good
         }
+        if summary.reviewed > 0 {
+            self = .reviewed(summary.reviewed, alongside: self == .good ? nil : self)
+        }
     }
 
     enum Mark: Hashable {
-        case setup, lost, loading, quiet, good, unsure, failed, undeployed, waiting, running
+        case setup, lost, loading, quiet, good, unsure, failed, undeployed, waiting, running, reviewed
     }
 
     /// 메뉴 막대에는 가장 먼저 볼 상태의 수만 쓴다. 나머지는 툴팁과 목록에 보인다.
     var badge: (mark: Mark, count: Int?) {
         switch self {
+        case let .reviewed(count, other): return other?.badge ?? (.reviewed, count)
         case .setup: return (.setup, nil)
         case .lost: return (.lost, nil)
         case .loading: return (.loading, nil)
@@ -194,6 +205,8 @@ enum Glance: Equatable {
 
     var text: String {
         switch self {
+        case let .reviewed(count, other):
+            return (other?.text ?? "새로 볼 것이 없습니다") + ", 확인함 \(count)"
         case .setup: return "연결할 계정과 조직을 고르지 않았습니다"
         case .lost: return "새 정보를 받지 못하고 있습니다"
         case .loading: return "처음 불러오는 중입니다"

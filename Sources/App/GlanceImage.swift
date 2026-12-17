@@ -29,6 +29,10 @@ enum GlanceImage {
                 c.fillEllipse(in: CGRect(x: x - 1, y: y - 1, width: 2, height: 2))
             }
             switch mark {
+            case .reviewed:
+                c.setLineWidth(1.7)
+                c.strokeEllipse(in: CGRect(x: 7, y: 6, width: 6, height: 6))
+                dot(10, 9)
             case .good:
                 line(.init(x: 7, y: 9), .init(x: 10, y: 6), .init(x: 16.5, y: 12.5))
             case .failed:

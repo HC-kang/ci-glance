@@ -4,6 +4,7 @@ struct RunRow: View {
     @ObservedObject var monitor: Monitor
     var item: Status.Item
     var openLink: (URL) -> Void
+    var selected: Bool
     var select: () -> Void
     @State private var hovering = false
 
@@ -12,16 +13,30 @@ struct RunRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 6) {
+            HStack(spacing: 6) {
                 Button { select(); monitor.toggle(run) } label: {
                     Image(systemName: isOpen ? "chevron.down" : "chevron.right")
-                        .imageScale(.small).frame(width: 18, height: 20).contentShape(Rectangle())
+                        .foregroundColor(.secondary).imageScale(.small).frame(width: 18, height: 32).contentShape(Rectangle())
                 }
                 .accessibilityLabel("\(run.repo), \(run.branch), \(run.shortTitle), 잡 \(isOpen ? "접기" : "펼치기")")
                 Button { run.url.map(openLink) } label: { summary }
                     .help("\(run.title)\nGitHub에서 실행 열기").disabled(run.url == nil)
                     .accessibilityLabel(spoken)
                     .accessibilityHint("GitHub 실행 페이지를 엽니다")
+                    .accessibilityActions {
+                        if item.canReview { Button(reviewLabel, action: review) }
+                    }
+                // 나타날 때 옆의 글이 밀리지 않게 자리를 늘 차지하고, 평소에는 흐리게 둔다.
+                if item.canReview {
+                    Button(action: review) {
+                        Image(systemName: item.reviewed ? "arrow.uturn.backward" : "eye")
+                            .font(.callout.weight(.semibold)).frame(width: 26, height: 26)
+                            .background(Color.primary.opacity(0.08), in: Circle())
+                    }
+                    .opacity(hovering || selected || isOpen ? 1 : 0.4)
+                    .help("\(reviewLabel) (⌘K)")
+                    .accessibilityLabel("\(run.repo), \(run.branch), \(reviewLabel)")
+                }
             }
             .buttonStyle(.plain)
             if isOpen {
@@ -31,26 +46,29 @@ struct RunRow: View {
                     .padding(.leading, 24).padding(.top, 8)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 7)
-        .overlay(alignment: .bottom) { Divider().padding(.leading, 62) }
-        .background(Color.primary.opacity(hovering ? 0.06 : 0))
+        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 8)
+        .background {
+            if hovering {
+                RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.065))
+            } else if item.needsAttention && !item.isActive {
+                RoundedRectangle(cornerRadius: 10).fill(item.state.tint.opacity(0.07))
+            }
+        }
         .onHover { hovering = $0 }
     }
 
     private var summary: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: item.state.symbol).accessibilityHidden(true)
-                .foregroundColor(item.isCurrent || item.isActive ? item.state.tint : .secondary)
-                .frame(width: 18, height: 18)
-            VStack(alignment: .leading, spacing: 1) {
+        HStack(spacing: 10) {
+            StatusGlyph(state: item.state, current: !item.reviewed && (item.isCurrent || item.isActive))
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(run.repo).fontWeight(.semibold).lineLimit(1).layoutPriority(1)
-                    Text(run.branch).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(run.branch).font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Text("\(run.workflow): \(run.shortTitle)").font(.callout).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 1) {
+            VStack(alignment: .trailing, spacing: 3) {
                 Text(stateText).font(.callout.weight(item.needsAttention ? .semibold : .regular)).foregroundColor(item.needsAttention ? .primary : .secondary)
                 HStack(spacing: 6) {
                     Text(staleTime ?? Format.time(run.startedAt))
@@ -63,7 +81,14 @@ struct RunRow: View {
         .contentShape(Rectangle())
     }
 
-    private var stateText: String { item.deployUnknown ? "\(item.state.label), 배포 확인 전" : item.state.label }
+    private var reviewLabel: String { item.reviewed ? "확인함 되돌리기" : "확인함으로 표시" }
+
+    private func review() { monitor.toggleReview(item) }
+
+    private var stateText: String {
+        if item.reviewed { return "\(item.state.label), 확인함" }
+        return item.deployUnknown ? "\(item.state.label), 배포 확인 전" : item.state.label
+    }
 
     /// 이 레포만 새로 확인하지 못했으면 언제의 정보인지 보인다.
     private var staleTime: String? {

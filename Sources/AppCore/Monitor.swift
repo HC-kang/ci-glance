@@ -81,6 +81,20 @@ final class Monitor: ObservableObject {
         self.makeClient = makeClient
         isDemo = demo
         prefs = demo ? Prefs() : .load(defaults)
+        pruneReviews()
+    }
+
+    private func pruneReviews() {
+        guard !prefs.reviews.isEmpty else { return }
+        var updated = prefs
+        updated.pruneReviews(at: now())
+        if updated != prefs { prefs = updated }
+    }
+
+    func toggleReview(_ item: Status.Item) {
+        // 화면을 그린 뒤 새 실행이 도착했으면 이전 줄의 동작을 새 시도에 적용하지 않는다.
+        guard item.canReview, items.contains(item) else { return }
+        prefs.reviews[item.run.reviewKey] = item.reviewed ? nil : now()
     }
 
     nonisolated static func readToken(_ prefs: Prefs) async throws -> String {
@@ -99,14 +113,13 @@ final class Monitor: ObservableObject {
         let runs = watched.values.filter(isPicked).flatMap(\.runs)
         var jobs: [Int: [Job]] = [:]
         for run in runs { jobs[run.id] = deployJobs[RunKey(run)] }
-        return Status.items(runs, jobs: jobs, rule: prefs.deployRule)
+        return Status.items(runs, jobs: jobs, rule: prefs.deployRule, reviews: prefs.reviews)
             .filter { filter.accepts($0.run) }
     }
 
-    /// 화면에 보이는 만큼. 먼저 볼 것은 모두, 나머지는 100개까지 보인다.
+    /// 확인한 실행도 남겨서 지난 실행의 잡을 읽는 범위가 바뀌지 않게 한다.
     var shownItems: [Status.Item] {
-        let items = items
-        return Array(items.prefix(items.filter(\.needsAttention).count + RunList.historyLimit))
+        RunList.visible(items)
     }
 
     var repoNames: [String] { watched.keys.sorted() }
@@ -220,6 +233,7 @@ final class Monitor: ObservableObject {
     }
 
     func cycle() async {
+        pruneReviews()
         let generation = generation
         guard prefs.isConfigured, now() >= waitUntil else { isChecking = false; return }
         // 취소된 순환은 새 순환이 켠 표시를 끄면 안 된다.

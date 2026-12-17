@@ -19,6 +19,7 @@ struct Run: Equatable, Identifiable {
     var triggeredBy: String?
     var url: URL?
 
+    var reviewKey: String { "\(id):\(attempt)" }
     var isCompleted: Bool { status == "completed" }
     var isPullRequest: Bool { ["pull_request", "pull_request_target", "merge_group"].contains(event) }
 

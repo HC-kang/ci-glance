@@ -58,3 +58,33 @@ enum Format {
         Calendar.current.isDateInToday(date) ? clock.string(from: date) : day.string(from: date)
     }
 }
+
+struct ToolButton: ButtonStyle {
+    var active = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.callout.weight(.medium))
+            .foregroundColor(active ? .accentColor : .primary)
+            .padding(.horizontal, 9).frame(height: 26)
+            .background {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill((active ? Color.accentColor : Color.primary)
+                        .opacity(configuration.isPressed ? 0.18 : active ? 0.13 : 0.055))
+            }
+            .contentShape(Rectangle())
+    }
+}
+
+struct StatusGlyph: View {
+    let state: RunState
+    var current = true
+    var body: some View {
+        let color = current ? state.tint : Color.secondary
+        Image(systemName: state.symbol)
+            .font(.system(size: 14, weight: .medium))
+            .foregroundColor(color)
+            .frame(width: 28, height: 28)
+            .background(color.opacity(0.115), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
