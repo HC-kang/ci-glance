@@ -8,19 +8,62 @@ GitHub Actions 상태를 macOS 메뉴 막대에서 보는 앱이다. 여러 레�
 
 ## 설치
 
-Apple Silicon 맥과 macOS 13 이상, Xcode Command Line Tools(`xcode-select --install`)가 필요하다.
+Apple Silicon 맥과 macOS 13 이상이 필요하다. 연결에는 [GitHub CLI](https://cli.github.com)(`gh`) 2.40 이상을 권장한다. `gh`가 없으면 `brew install gh`로 설치하고 `gh auth login`으로 로그인한다.
+
+### dmg로 받기
+
+1. [최신 릴리스](https://github.com/HC-kang/ci-glance/releases/latest)에서 `CIGlance-<판>.dmg`를 받아 연다.
+2. CI Glance를 Applications 폴더로 끌어 넣는다.
+3. Applications 폴더에서 CI Glance를 연다. 처음 열 때 macOS가 막으면 시스템 설정의 「개인정보 보호 및 보안」에서 「그래도 열기」를 누른다.
+4. 메뉴 막대에 생긴 아이콘을 누르고, 아래 「연결」대로 계정과 조직을 고른다.
+
+![dmg 창](docs/images/dmg.png)
+
+앱은 Apple 개발자 인증서 없이 ad-hoc으로 서명한다. 그래서 브라우저로 받은 앱은 macOS가 처음 한 번 막는다. 터미널을 쓴다면 「그래도 열기」 대신 `xattr -dr com.apple.quarantine /Applications/CIGlance.app`을 실행해도 된다.
+
+### 터미널로 받기
+
+`gh`로 받은 파일에는 macOS가 막는 표시가 붙지 않는다. 앱을 켜 두었으면 먼저 메뉴 막대에서 끝낸다. 새 판으로 바꿀 때도 같은 명령을 쓴다.
+
+```bash
+d="$(mktemp -d)"
+gh release download --repo HC-kang/ci-glance --pattern '*.zip' --pattern SHA256SUMS --dir "$d"
+(cd "$d" && shasum -a 256 -c --ignore-missing SHA256SUMS)
+ditto -x -k "$d"/CIGlance-*.zip /Applications
+open /Applications/CIGlance.app
+```
+
+### 서명 확인
+
+받은 앱이 릴리스의 빌드와 같은지는 CDHash(서명한 코드의 해시)로 비교한다. 아래 명령이 보여 주는 값은 릴리스 글의 「서명 확인」에 적힌 값과 같아야 한다. 다르면 열지 말고 지운다.
+
+```bash
+codesign --verify --deep --strict /Applications/CIGlance.app && codesign -dvvv /Applications/CIGlance.app 2>&1 | grep CDHash
+```
+
+릴리스 작업은 앱, zip을 푼 앱, dmg 안의 앱이 모두 같은 CDHash인지 비교하고, 다르면 릴리스를 올리지 않는다(`scripts/package.sh`). 같은 검사는 PR마다 돈다.
+
+자동 업데이트는 없다. 바뀐 것은 [CHANGELOG.md](CHANGELOG.md)에 적는다.
+
+### 직접 빌드
+
+Xcode Command Line Tools(`xcode-select --install`)가 필요하다.
 
 ```bash
 git clone https://github.com/HC-kang/ci-glance.git
 cd ci-glance
 scripts/run-tests.sh
 ./build.sh
-open build/CIGlance.app
+cp -R build/CIGlance.app /Applications/
 ```
 
-계속 쓰려면 `cp -R build/CIGlance.app /Applications/`로 옮긴다. 새 판을 쓰려면 `git pull` 뒤에 `./build.sh`를 다시 실행하고 옮긴다. 자동 업데이트는 없다.
+### 릴리스 만들기
 
-앱은 ad-hoc 서명만 한다. 그래서 다른 맥에서 받은 앱은 Gatekeeper가 막는다. 이때는 `xattr -dr com.apple.quarantine CIGlance.app`을 실행한 뒤 연다.
+`VERSION`과 `CHANGELOG.md`를 고쳐 main에 병합한 뒤 같은 판 번호의 태그를 올린다. 그러면 `release.yml`이 시험과 빌드를 하고 zip, dmg, `SHA256SUMS`를 릴리스에 올린다. dmg의 바탕 그림은 `swift scripts/make-dmg-background.swift`로 다시 그린다.
+
+```bash
+git tag v$(cat VERSION) && git push origin v$(cat VERSION)
+```
 
 ## 연결
 
@@ -106,7 +149,7 @@ GitHub은 계정마다 시간당 5,000번까지 받는다. 앱은 조건부 요�
 - 레포마다 최근 실행 100개까지만 본다. 그보다 앞선 실패는 아이콘의 수에서도 빠진다.
 - push 없이 시작한 실행(손으로 시작, 예약)은 조용한 레포에서 최대 10분, 실행이 없던 레포에서 최대 30분 늦게 보인다.
 - 알림을 끄는 시간대에 생긴 알림은 나중에 다시 보내지 않는다.
-- 새로 빌드한 앱은 서명이 달라진다. 그래서 붙여 넣은 토큰을 쓰면 macOS가 키체인 접근을 다시 묻는다. `gh`를 쓰면 묻지 않는다.
+- 새로 빌드한 앱과 새 릴리스는 서명이 달라진다. 그래서 붙여 넣은 토큰을 쓰면 macOS가 키체인 접근을 다시 묻는다. `gh`를 쓰면 묻지 않는다.
 
 ## 개발
 

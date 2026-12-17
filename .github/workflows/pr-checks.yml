@@ -31,3 +31,5 @@ jobs:
           kill "$pid"
       - name: 메뉴 막대에서 펼친 목록이 화면 안에 있는지 보기
         run: CIGLANCE_DEMO=crowded CIGLANCE_WINDOW=popover-check build/CIGlance.app/Contents/MacOS/CIGlance
+      - name: zip과 dmg로 묶고 서명 비교하기
+        run: scripts/package.sh
