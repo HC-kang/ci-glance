@@ -8,19 +8,50 @@ GitHub Actions 상태를 macOS 메뉴 막대에서 보는 앱이다. 여러 레�
 
 ## 설치
 
-Apple Silicon 맥과 macOS 13 이상, Xcode Command Line Tools(`xcode-select --install`)가 필요하다.
+Apple Silicon 맥과 macOS 13 이상이 필요하다. 연결에는 [GitHub CLI](https://cli.github.com)(`gh`) 2.40 이상을 권장한다.
+
+1. `gh`가 없으면 설치하고 로그인한다.
+
+   ```bash
+   brew install gh
+   gh auth login
+   ```
+
+2. 최신 릴리스를 받아 `/Applications`에 넣고 연다. 앱을 켜 두었으면 먼저 메뉴 막대에서 끝낸다. 새 판으로 바꿀 때도 같은 명령을 쓴다.
+
+   ```bash
+   d="$(mktemp -d)"
+   gh release download --repo HC-kang/ci-glance --pattern 'CIGlance-*' --dir "$d"
+   (cd "$d" && shasum -a 256 -c CIGlance-*.sha256)
+   ditto -x -k "$d"/CIGlance-*.zip /Applications
+   open /Applications/CIGlance.app
+   ```
+
+3. 메뉴 막대에 생긴 아이콘을 누르고, 아래 「연결」대로 계정과 조직을 고른다.
+
+[릴리스 페이지](https://github.com/HC-kang/ci-glance/releases/latest)에서 브라우저로 zip을 받아도 된다. 앱은 ad-hoc 서명만 해서, 브라우저로 받은 앱은 macOS가 열지 않는다. 이때는 `/Applications`로 옮긴 뒤 `xattr -dr com.apple.quarantine /Applications/CIGlance.app`을 실행하고 연다. `gh`로 받은 앱에는 이 표시가 붙지 않는다.
+
+자동 업데이트는 없다. 바뀐 것은 [CHANGELOG.md](CHANGELOG.md)에 적는다.
+
+### 직접 빌드
+
+Xcode Command Line Tools(`xcode-select --install`)가 필요하다.
 
 ```bash
 git clone https://github.com/HC-kang/ci-glance.git
 cd ci-glance
 scripts/run-tests.sh
 ./build.sh
-open build/CIGlance.app
+cp -R build/CIGlance.app /Applications/
 ```
 
-계속 쓰려면 `cp -R build/CIGlance.app /Applications/`로 옮긴다. 새 판을 쓰려면 `git pull` 뒤에 `./build.sh`를 다시 실행하고 옮긴다. 자동 업데이트는 없다.
+### 릴리스 만들기
 
-앱은 ad-hoc 서명만 한다. 그래서 다른 맥에서 받은 앱은 Gatekeeper가 막는다. 이때는 `xattr -dr com.apple.quarantine CIGlance.app`을 실행한 뒤 연다.
+`VERSION`과 `CHANGELOG.md`를 고쳐 main에 병합한 뒤 같은 판 번호의 태그를 올린다. 그러면 `release.yml`이 시험과 빌드를 하고 zip과 SHA-256 값을 릴리스에 올린다.
+
+```bash
+git tag v$(cat VERSION) && git push origin v$(cat VERSION)
+```
 
 ## 연결
 
@@ -106,7 +137,7 @@ GitHub은 계정마다 시간당 5,000번까지 받는다. 앱은 조건부 요�
 - 레포마다 최근 실행 100개까지만 본다. 그보다 앞선 실패는 아이콘의 수에서도 빠진다.
 - push 없이 시작한 실행(손으로 시작, 예약)은 조용한 레포에서 최대 10분, 실행이 없던 레포에서 최대 30분 늦게 보인다.
 - 알림을 끄는 시간대에 생긴 알림은 나중에 다시 보내지 않는다.
-- 새로 빌드한 앱은 서명이 달라진다. 그래서 붙여 넣은 토큰을 쓰면 macOS가 키체인 접근을 다시 묻는다. `gh`를 쓰면 묻지 않는다.
+- 새로 빌드한 앱과 새 릴리스는 서명이 달라진다. 그래서 붙여 넣은 토큰을 쓰면 macOS가 키체인 접근을 다시 묻는다. `gh`를 쓰면 묻지 않는다.
 
 ## 개발
 

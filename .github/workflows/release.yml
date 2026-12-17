@@ -30,4 +30,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes="$(awk -v v="$(cat VERSION)" '$0 ~ "^## \\[" v "\\]"{f=1;next} /^## \[/{f=0} f' CHANGELOG.md)"
-          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes "${notes:-CHANGELOG.md 참고}"
+          install="$(sed -e "s|TAG|$GITHUB_REF_NAME|g" -e "s|REPO|$GITHUB_REPOSITORY|g" .github/release-install.md)"
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes "${notes:-CHANGELOG.md 참고}"$'\n\n'"$install"
