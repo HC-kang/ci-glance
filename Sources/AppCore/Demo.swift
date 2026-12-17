@@ -67,6 +67,13 @@ struct Demo {
         add("lantern-app", "feature/map", "빌드", "지도를 미리 받는다", "completed", "cancelled", ago: 220, took: 35)
         add("harbor-docs", "main", "문서", "설치 안내를 고친다", "completed", "success", ago: 300, took: 58, by: "demo-ci")
         switch name {
+        case "failures":
+            for n in 1...19 {
+                let repo = String(format: "service-%02d", n)
+                add(repo, "develop", "검사", "Merge pull request #\(n + 40) from demo-space/fix/cache-\(n)",
+                    "completed", "failure", ago: Double(6 + n), took: 92)
+            }
+            add("release", "main", "출시", "승인을 기다립니다", "waiting", nil, ago: 8)
         case "crowded":
             for n in 1...119 {
                 let repo = String(format: "module-%03d", n)

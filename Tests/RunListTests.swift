@@ -52,3 +52,24 @@ func runListTests() {
     prefs.owner = "demo"
     equal("기존 조직에 임의로 연결하지 않는다", prefs.suggestedAccount(["a"]), nil)
 }
+
+@MainActor
+func priorityTests() {
+    let monitor = Monitor(demo: true)
+    monitor.show(Demo("failures"))
+    let items = monitor.items
+    for n in [5, 6, 7] {
+        let model = RunList(Array(items.prefix(n)), expanded: [])
+        equal("\(n)개일 때 줄 수", model.rows.count, min(n, 6))
+        equal("\(n)개일 때 더 보기", model.rows.last?.id, n == 7 ? .group(.more) : .run(items[n-1].id))
+    }
+    let folded = RunList(items, expanded: [])
+    equal("숨긴 상태 이름만 한 번씩 표시한다", folded.title(.more, open: false), "실패, 배포 안 됨, 승인 대기 더 보기")
+    if case let .group(.more, count) = folded.rows[5] {
+        equal("처음 다섯 건을 뺀다", count, 17)
+    } else { check("더 보기 줄이 있다", false) }
+    equal("메뉴 막대는 접힌 실패도 센다", monitor.glance.badge.count, 20)
+    equal("요약에는 모두 남는다", monitor.glance.text, "실패 20, 도는 중 1, 배포 안 됨 1, 승인 대기 1")
+    let open = RunList(items, expanded: [.more])
+    equal("펼치면 첫 숨은 줄로 이동한다", open.move(from: .group(.more), by: 1), .run(items[5].id))
+}

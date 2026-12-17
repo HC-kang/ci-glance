@@ -7,6 +7,7 @@ struct TestMain {
         setvbuf(stdout, nil, _IOLBF, 0)  // 시험이 멈춰도 어디까지 갔는지 보인다
         statusTests()
         runListTests()
+        priorityTests()
         alertTests()
         scheduleTests()
         parsingTests()

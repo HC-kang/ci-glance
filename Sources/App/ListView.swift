@@ -193,6 +193,7 @@ struct ListView: View {
                                 switch row {
                                 case let .group(group, count):
                                     let open = expanded.contains(group)
+                                    let title = model.title(group, open: open)
                                     Button {
                                         selection = row.id
                                         toggle(group)
@@ -200,9 +201,9 @@ struct ListView: View {
                                         HStack(spacing: 6) {
                                             Image(systemName: open ? "chevron.down" : "chevron.right")
                                                 .imageScale(.small).frame(width: 18)
-                                            let state: RunState = group == .active ? .running : .deployPending
+                                            let state: RunState = group == .more ? model.moreStates.first ?? .failed : (group == .active ? .running : .deployPending)
                                             StatusGlyph(state: state)
-                                            Text(group.rawValue).fontWeight(.medium).padding(.leading, 4)
+                                            Text(title).fontWeight(.medium).padding(.leading, 4)
                                             Spacer()
                                             Text("\(count)개").font(.callout.weight(.semibold)).monospacedDigit()
                                                 .padding(.horizontal, 8).padding(.vertical, 3)
@@ -212,7 +213,8 @@ struct ListView: View {
                                     }
                                     .buttonStyle(.plain)
                                     .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
-                                    .accessibilityLabel("\(group.rawValue) \(count)개 \(open ? "접기" : "펼치기")")
+                                    .accessibilityLabel("\(title) \(count)개")
+                                    .accessibilityValue(open ? "펼쳐짐" : "접힘")
                                 case let .run(item):
                                     RunRow(monitor: monitor, item: item, openLink: openLink) { selection = row.id }
                                 }

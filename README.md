@@ -47,7 +47,7 @@ open build/CIGlance.app
 
 ![메뉴 막대의 상태별 그림](docs/images/menubar.png)
 
-실패와 배포 안 됨, 승인 대기를 먼저 보여 준다. 도는 실행과 차례를 기다리는 실행은 합쳐서 두 건 이상이면 묶는다. 지난 실행은 최근 100개까지 보인다. 그중 배포 대기가 두 건 이상이면 한 줄로 묶는다. 묶음을 펼치면 각 실행을 볼 수 있다.
+실패와 배포 안 됨, 승인 대기를 먼저 보여 준다. 세 상태를 합쳐 6개까지는 모두 표시한다. 7개부터는 처음 5개 다음에 나머지 상태와 수를 한 줄로 묶는다. 요약과 메뉴 막대는 접힌 실행까지 센다. 도는 실행과 차례를 기다리는 실행은 합쳐서 두 건 이상이면 묶는다. 지난 실행은 최근 100개까지 보인다. 그중 배포 대기가 두 건 이상이면 한 줄로 묶는다. 묶음을 펼치면 각 실행을 볼 수 있다.
 
 | 키 | 동작 |
 |---|---|
@@ -95,7 +95,7 @@ GitHub은 계정마다 시간당 5,000번까지 받는다. 앱은 조건부 요�
 CIGLANCE_DEMO=busy CIGLANCE_WINDOW=list,settings build/CIGlance.app/Contents/MacOS/CIGlance
 ```
 
-`CIGLANCE_DEMO`에는 `busy`, `good`, `offline`, `limited`, `loggedout`, `crowded`(레포 124개), `empty`(빈 목록), `setup`(첫 연결)을 쓸 수 있다. 데모에서는 실행을 열면 브라우저를 여는 대신 실행 번호만 기록한다. 로그인 항목과 키체인은 변경할 수 없다.
+`CIGLANCE_DEMO`에는 `busy`, `good`, `offline`, `limited`, `loggedout`, `crowded`(레포 124개), `failures`(실패 20개), `empty`(빈 목록), `setup`(첫 연결)을 쓸 수 있다. 데모에서는 실행을 열면 브라우저를 여는 대신 실행 번호만 기록한다. 로그인 항목과 키체인은 변경할 수 없다.
 
 앱 아이콘은 `swift scripts/make-icon.swift`로 다시 만든다.
 

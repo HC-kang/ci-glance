@@ -16,6 +16,7 @@ extension Run {
 struct RunList {
     static let historyLimit = 100
     enum Group: String, Hashable {
+        case more = "더 보기"
         case active = "도는 중과 차례 대기"
         case pending = "배포 대기"
     }
@@ -32,6 +33,13 @@ struct RunList {
         }
     }
     var rows: [Row] = []
+    private(set) var moreStates: [RunState] = []
+
+    func title(_ group: Group, open: Bool) -> String {
+        guard group == .more else { return group.rawValue }
+        return moreStates.map(\.label).joined(separator: ", ") + (open ? " 접기" : " 더 보기")
+    }
+
     var recentStart: Key?
     let omitted: Int
 
@@ -39,7 +47,13 @@ struct RunList {
         let attention = items.prefix(while: \.needsAttention)
         let history = items.dropFirst(attention.count).prefix(Self.historyLimit)
         omitted = items.count - attention.count - history.count
-        rows = attention.filter { !$0.isActive }.map(Row.run)
+        let priority = attention.filter { !$0.isActive }
+        rows = priority.prefix(5).map(Row.run)
+        let rest = Array(priority.dropFirst(5))
+        moreStates = [RunState.failed, .undeployed, .waiting].filter { state in
+            rest.contains { $0.state == state }
+        }
+        append(rest, group: .more, expanded: expanded)
         append(attention.filter(\.isActive), group: .active, expanded: expanded)
         let firstRecent = rows.count
         let pending = history.filter { $0.state == .deployPending }
