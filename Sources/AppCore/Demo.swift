@@ -1,6 +1,6 @@
 import Foundation
 
-/// `CIGLANCE_DEMO`를 README에 적힌 값로 켜면 보이는 지어낸 자료. 네트워크, 토큰, 저장된 설정을 쓰지 않는다.
+/// `CIGLANCE_DEMO`를 README에 적힌 값으로 켜면 보이는 지어낸 자료. 네트워크, 토큰, 저장된 설정을 쓰지 않는다.
 @MainActor
 struct Demo {
     static let login = "demo-user"

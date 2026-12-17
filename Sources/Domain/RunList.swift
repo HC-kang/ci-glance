@@ -6,7 +6,9 @@ extension Run {
         guard title.hasPrefix(prefix) else { return title }
         let parts = title.dropFirst(prefix.count).components(separatedBy: " from ")
         guard parts.count == 2, Int(parts[0]) != nil, !parts[1].isEmpty else { return title }
-        return "#\(parts[0])  \(parts[1])"
+        // 같은 조직의 브랜치면 줄마다 같은 조직 이름을 뺀다. 포크는 남긴다.
+        let owner = (url?.pathComponents.dropFirst().first ?? "") + "/"
+        return "#\(parts[0])  \(parts[1].hasPrefix(owner) ? String(parts[1].dropFirst(owner.count)) : parts[1])"
     }
 }
 

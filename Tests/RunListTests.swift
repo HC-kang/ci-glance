@@ -32,7 +32,9 @@ func runListTests() {
     equal("모두 성공이면 최근 실행으로 시작한다", quiet.recentStart, quiet.rows.first?.id)
     var run = makeRun(1, "success")
     run.title = "Merge pull request #9 from demo/fix/a"
-    equal("PR 번호와 출처를 남긴다", run.shortTitle, "#9  demo/fix/a")
+    equal("포크의 PR은 번호와 출처를 남긴다", run.shortTitle, "#9  demo/fix/a")
+    run.title = "Merge pull request #9 from maple-works/fix/a"
+    equal("같은 조직의 이름은 뺀다", run.shortTitle, "#9  fix/a")
     run.title = "Merge pull request #9"
     equal("다른 제목은 보존한다", run.shortTitle, run.title)
     var prefs = Prefs()

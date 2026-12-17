@@ -182,10 +182,12 @@ enum Glance: Equatable {
         case .quiet: return (.quiet, nil)
         case .good: return (.good, nil)
         case .unsure: return (.unsure, nil)
-        case let .busy(failed, running, undeployed, waiting, _):
+        case let .busy(failed, running, undeployed, waiting, unsure):
             if failed > 0 { return (.failed, failed) }
             if undeployed > 0 { return (.undeployed, undeployed) }
             if waiting > 0 { return (.waiting, waiting) }
+            // 확인하지 못한 레포가 있으면 도는 중도 낡은 정보일 수 있다.
+            if unsure > 0 { return (.unsure, unsure) }
             return (.running, running)
         }
     }

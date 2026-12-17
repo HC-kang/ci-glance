@@ -83,6 +83,8 @@ func statusTests() {
     let deploy = Glance.busy(failed: 0, running: 17, undeployed: 3, waiting: 4)
     let approval = Glance.busy(failed: 0, running: 17, undeployed: 0, waiting: 4)
     let active = Glance.busy(failed: 0, running: 17, undeployed: 0, waiting: 0)
+    let stale = Glance(summary: summary([makeRun(1, nil)]), unsureRepos: 2).badge
+    equal("도는 중이어도 확인하지 못한 레포를 메뉴 막대에 먼저 보인다", [stale.mark == .unsure ? 1 : 0, stale.count], [1, 2])
     equal("가장 먼저 볼 상태의 수만 쓴다", [mixed, deploy, approval, active].compactMap { $0.badge.count }, [2, 3, 4, 17])
     equal("툴팁에는 모두 쓴다", mixed.text, "실패 2, 도는 중 17, 배포 안 됨 3, 승인 대기 4")
     let symbols = [glance(none, configured: false), .lost, .loading, .quiet, .good, .unsure(repos: 1, deploys: 0),
