@@ -199,37 +199,39 @@ struct ListView: View {
                                 } else if row.id == model.rows.first?.id {
                                     sectionTitle("먼저 볼 것")
                                 }
-                                switch row {
-                                case let .group(group, count):
-                                    let open = expanded.contains(group)
-                                    let title = model.title(group, open: open)
-                                    Button {
-                                        selection = row.id
-                                        toggle(group)
-                                    } label: {
-                                        HStack(spacing: 6) {
-                                            Image(systemName: open ? "chevron.down" : "chevron.right")
-                                                .imageScale(.small).frame(width: 18)
-                                            let state: RunState = group == .more ? model.moreStates.first ?? .failed : (group == .active ? .running : .deployPending)
-                                            StatusGlyph(state: state)
-                                            Text(title).fontWeight(.medium).padding(.leading, 4)
-                                            Spacer()
-                                            Text("\(count)개").font(.callout.weight(.semibold)).monospacedDigit()
-                                                .padding(.horizontal, 8).padding(.vertical, 3)
-                                                .background(state.tint.opacity(0.12), in: Capsule())
+                                Group {
+                                    switch row {
+                                    case let .group(group, count):
+                                        let open = expanded.contains(group)
+                                        let title = model.title(group, open: open)
+                                        Button {
+                                            selection = row.id
+                                            toggle(group)
+                                        } label: {
+                                            HStack(spacing: 6) {
+                                                Image(systemName: open ? "chevron.down" : "chevron.right")
+                                                    .imageScale(.small).frame(width: 18)
+                                                let state: RunState = group == .more ? model.moreStates.first ?? .failed : (group == .active ? .running : .deployPending)
+                                                StatusGlyph(state: state)
+                                                Text(title).fontWeight(.medium).padding(.leading, 4)
+                                                Spacer()
+                                                Text("\(count)개").font(.callout.weight(.semibold)).monospacedDigit()
+                                                    .padding(.horizontal, 8).padding(.vertical, 3)
+                                                    .background(state.tint.opacity(0.12), in: Capsule())
+                                            }
+                                            .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 7).contentShape(Rectangle())
                                         }
-                                        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 7).contentShape(Rectangle())
+                                        .buttonStyle(.plain)
+                                        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
+                                        .accessibilityLabel("\(title) \(count)개")
+                                        .accessibilityValue(open ? "펼쳐짐" : "접힘")
+                                    case let .run(item):
+                                        RunRow(monitor: monitor, item: item, openLink: openLink, selected: selection == row.id) { selection = row.id }
                                     }
-                                    .buttonStyle(.plain)
-                                    .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
-                                    .accessibilityLabel("\(title) \(count)개")
-                                    .accessibilityValue(open ? "펼쳐짐" : "접힘")
-                                case let .run(item):
-                                    RunRow(monitor: monitor, item: item, openLink: openLink, selected: selection == row.id) { selection = row.id }
                                 }
+                                .background(selection == row.id ? Color.accentColor.opacity(0.16) : .clear)
+                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                             }
-                            .background(selection == row.id ? Color.accentColor.opacity(0.16) : .clear)
-                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                             .padding(.horizontal, 10).padding(.bottom, 3)
                             .accessibilityAddTraits(selection == row.id ? .isSelected : [])
                         }
@@ -241,9 +243,6 @@ struct ListView: View {
                 }
                 .background(Color.primary.opacity(0.028))
                 .onChange(of: selection) { if let key = $0 { proxy.scrollTo(key) } }
-                .onChange(of: monitor.prefs.reviews) { _ in
-                    if let key = selection { proxy.scrollTo(key, anchor: .center) }
-                }
                 .background(keys)
             }
             .opacity(monitor.isLost ? 0.75 : 1)
@@ -261,9 +260,13 @@ struct ListView: View {
     private var keys: some View {
         HStack {
             Button("확인함 전환") {
-                if case let .run(item) = keyboardList.rows.first(where: { $0.id == selection }) {
-                    monitor.toggleReview(item)
-                }
+                let rows = keyboardList.rows
+                guard let index = rows.firstIndex(where: { $0.id == selection }),
+                      case let .run(item) = rows[index], item.canReview else { return }
+                monitor.toggleReview(item)
+                // 확인한 줄을 따라가지 않고 그 자리에 올라온 다음 줄을 골라 이어서 확인할 수 있게 한다.
+                let after = keyboardList.rows
+                selection = after[min(index, after.count - 1)].id
             }.keyboardShortcut("k", modifiers: .command)
             Button("다음 실행") { selection = keyboardList.move(from: selection, by: 1) }.keyboardShortcut(.downArrow, modifiers: [])
             Button("이전 실행") { selection = keyboardList.move(from: selection, by: -1) }.keyboardShortcut(.upArrow, modifiers: [])

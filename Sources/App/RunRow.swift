@@ -26,12 +26,14 @@ struct RunRow: View {
                     .accessibilityActions {
                         if item.canReview { Button(reviewLabel, action: review) }
                     }
-                if item.canReview && (hovering || selected || isOpen) {
+                // 나타날 때 옆의 글이 밀리지 않게 자리를 늘 차지하고, 평소에는 흐리게 둔다.
+                if item.canReview {
                     Button(action: review) {
                         Image(systemName: item.reviewed ? "arrow.uturn.backward" : "eye")
                             .font(.callout.weight(.semibold)).frame(width: 26, height: 26)
                             .background(Color.primary.opacity(0.08), in: Circle())
                     }
+                    .opacity(hovering || selected || isOpen ? 1 : 0.4)
                     .help("\(reviewLabel) (⌘K)")
                     .accessibilityLabel("\(run.repo), \(run.branch), \(reviewLabel)")
                 }
@@ -81,10 +83,7 @@ struct RunRow: View {
 
     private var reviewLabel: String { item.reviewed ? "확인함 되돌리기" : "확인함으로 표시" }
 
-    private func review() {
-        select()
-        monitor.toggleReview(item)
-    }
+    private func review() { monitor.toggleReview(item) }
 
     private var stateText: String {
         if item.reviewed { return "\(item.state.label), 확인함" }
