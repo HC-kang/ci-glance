@@ -29,3 +29,5 @@ jobs:
           sleep 3
           kill -0 "$pid"  # 아직 떠 있어야 한다
           kill "$pid"
+      - name: 메뉴 막대에서 펼친 목록이 화면 안에 있는지 보기
+        run: CIGLANCE_DEMO=crowded CIGLANCE_WINDOW=popover-check build/CIGlance.app/Contents/MacOS/CIGlance

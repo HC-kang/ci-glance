@@ -102,7 +102,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         guard let button = item.button else { return }
         if popover.isShown { return popover.performClose(nil) }
         monitor.isListVisible = true
-        popover.contentViewController = NSHostingController(rootView: AnyView(list))
+        let host = NSHostingController(rootView: AnyView(list))
+        popover.contentViewController = host
+        // 크기를 모른 채 띄우면 자리를 잡은 뒤에 위로 커져서 머리가 화면 밖으로 나간다.
+        popover.contentSize = host.view.fittingSize
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }
@@ -166,12 +169,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func openPreviewIfAsked() {
         let names = ProcessInfo.processInfo.environment["CIGLANCE_WINDOW"]?.split(separator: ",") ?? []
         hasListPreview = names.contains("list")
+        if names.contains("popover-check") { checkPopoverPosition() }
         if hasListPreview { previews.append(makeWindow("CI Glance 목록", list)) }
         if names.contains("settings") {
             previews.append(makeWindow("CI Glance 설정", SettingsView(monitor: monitor, isDemo: demo != nil)))
         }
         monitor.isListVisible = hasListPreview
         previews.forEach { $0.orderBack(nil) }
+    }
+
+    /// PR 검사용. 메뉴 막대에서 펼친 목록이 화면 안에 다 들어오면 0으로, 아니면 1로 끝난다.
+    private func checkPopoverPosition() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
+            togglePopover()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [self] in
+                let frame = popover.contentViewController?.view.window?.frame ?? .zero
+                let screen = item.button?.window?.screen?.frame ?? .zero
+                print("목록 \(frame), 화면 \(screen)")
+                exit(frame.height > 400 && frame.maxY <= screen.maxY ? 0 : 1)
+            }
+        }
     }
 
     // MARK: - 잠자기와 네트워크
