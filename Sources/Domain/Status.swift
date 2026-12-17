@@ -169,18 +169,26 @@ enum Glance: Equatable {
         }
     }
 
-    var parts: [(symbol: String, count: Int?)] {
+    enum Mark: Hashable {
+        case setup, lost, loading, quiet, good, unsure, failed, undeployed, waiting, running
+    }
+
+    /// 메뉴 막대에는 가장 먼저 볼 상태의 수만 쓴다. 나머지는 툴팁과 목록에 보인다.
+    var badge: (mark: Mark, count: Int?) {
         switch self {
-        case .setup: return [("gearshape", nil)]
-        case .lost: return [("icloud.slash", nil)]
-        case .loading: return [("ellipsis.circle", nil)]
-        case .quiet: return [("circle.dashed", nil)]
-        case .good: return [("checkmark.circle", nil)]
-        case .unsure: return [("questionmark.circle", nil)]
+        case .setup: return (.setup, nil)
+        case .lost: return (.lost, nil)
+        case .loading: return (.loading, nil)
+        case .quiet: return (.quiet, nil)
+        case .good: return (.good, nil)
+        case .unsure: return (.unsure, nil)
         case let .busy(failed, running, undeployed, waiting, unsure):
-            return [("xmark.octagon.fill", failed), ("arrow.triangle.2.circlepath", running),
-                    ("exclamationmark.triangle", undeployed), ("hand.raised", waiting),
-                    ("questionmark.circle", unsure)].filter { $0.1 > 0 }
+            if failed > 0 { return (.failed, failed) }
+            if undeployed > 0 { return (.undeployed, undeployed) }
+            if waiting > 0 { return (.waiting, waiting) }
+            // 확인하지 못한 레포가 있으면 도는 중도 낡은 정보일 수 있다.
+            if unsure > 0 { return (.unsure, unsure) }
+            return (.running, running)
         }
     }
 

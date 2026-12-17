@@ -79,8 +79,16 @@ func statusTests() {
     equal("실패가 있어도 확인하지 못한 레포를 함께 알린다", Glance(summary: some, unsureRepos: 1).text, "실패 1, 도는 중 1, 확인 못 한 레포 1")
     equal("배포 판정을 끄면 배포를 확인하지 않아도 된다", Glance(summary: .init(Status.items([main], jobs: [:], rule: off))), .good)
     equal("실행이 없으면 성공이라고 하지 않는다", glance(none), .quiet)
-    let symbols = [glance(none, configured: false), .lost, .loading, .quiet, .good, .unsure(repos: 1, deploys: 0)].flatMap { $0.parts.map(\.symbol) }
-        + Glance.busy(failed: 1, running: 1, undeployed: 1, waiting: 1).parts.map(\.symbol)
+    let mixed = Glance.busy(failed: 2, running: 17, undeployed: 3, waiting: 4)
+    let deploy = Glance.busy(failed: 0, running: 17, undeployed: 3, waiting: 4)
+    let approval = Glance.busy(failed: 0, running: 17, undeployed: 0, waiting: 4)
+    let active = Glance.busy(failed: 0, running: 17, undeployed: 0, waiting: 0)
+    let stale = Glance(summary: summary([makeRun(1, nil)]), unsureRepos: 2).badge
+    equal("도는 중이어도 확인하지 못한 레포를 메뉴 막대에 먼저 보인다", [stale.mark == .unsure ? 1 : 0, stale.count], [1, 2])
+    equal("가장 먼저 볼 상태의 수만 쓴다", [mixed, deploy, approval, active].compactMap { $0.badge.count }, [2, 3, 4, 17])
+    equal("툴팁에는 모두 쓴다", mixed.text, "실패 2, 도는 중 17, 배포 안 됨 3, 승인 대기 4")
+    let symbols = [glance(none, configured: false), .lost, .loading, .quiet, .good, .unsure(repos: 1, deploys: 0),
+                   mixed, deploy, approval, active].map { $0.badge.mark }
     equal("상태마다 그림이 다르다", Set(symbols).count, 10)
 }
 

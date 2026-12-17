@@ -62,6 +62,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
 
     private var list: ListView {
         ListView(monitor: monitor, openSettings: { [weak self] in self?.openSettings() }, openLink: { [weak self] url in
+            if self?.demo != nil {
+                NSLog("데모에서 실행 열기: %@", url.lastPathComponent)
+                return
+            }
             self?.popover.performClose(nil)
             NSWorkspace.shared.open(url)
         })
@@ -71,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         let glance = monitor.glance
         guard glance != shown, let button = item.button else { return }
         shown = glance
-        button.image = GlanceImage.draw(glance.parts)
+        button.image = GlanceImage.draw(glance)
         button.toolTip = "CI Glance: \(glance.text)"
         button.setAccessibilityLabel("CI Glance, \(glance.text)")
     }

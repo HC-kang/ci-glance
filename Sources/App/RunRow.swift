@@ -4,6 +4,7 @@ struct RunRow: View {
     @ObservedObject var monitor: Monitor
     var item: Status.Item
     var openLink: (URL) -> Void
+    var select: () -> Void
     @State private var hovering = false
 
     private var run: Run { item.run }
@@ -11,21 +12,27 @@ struct RunRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 4) {
-                Button { monitor.toggle(run) } label: {
+            HStack(alignment: .top, spacing: 6) {
+                Button { select(); monitor.toggle(run) } label: {
                     Image(systemName: isOpen ? "chevron.down" : "chevron.right")
                         .imageScale(.small).frame(width: 18, height: 20).contentShape(Rectangle())
                 }
-                .accessibilityLabel(isOpen ? "잡 접기" : "잡 펼치기")
+                .accessibilityLabel("\(run.repo), \(run.branch), \(run.shortTitle), 잡 \(isOpen ? "접기" : "펼치기")")
                 Button { run.url.map(openLink) } label: { summary }
-                    .help("GitHub에서 실행 열기")
+                    .help("\(run.title)\nGitHub에서 실행 열기").disabled(run.url == nil)
                     .accessibilityLabel(spoken)
                     .accessibilityHint("GitHub 실행 페이지를 엽니다")
             }
             .buttonStyle(.plain)
-            if isOpen { JobList(monitor: monitor, run: run).padding(.leading, 46).padding(.top, 4) }
+            if isOpen {
+                JobList(monitor: monitor, run: run)
+                    .padding(10)
+                    .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
+                    .padding(.leading, 24).padding(.top, 8)
+            }
         }
-        .padding(.horizontal, 8).padding(.vertical, 6)
+        .padding(.horizontal, 12).padding(.vertical, 7)
+        .overlay(alignment: .bottom) { Divider().padding(.leading, 62) }
         .background(Color.primary.opacity(hovering ? 0.06 : 0))
         .onHover { hovering = $0 }
     }
@@ -37,14 +44,14 @@ struct RunRow: View {
                 .frame(width: 18, height: 18)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
-                    Text(run.repo).fontWeight(.medium).lineLimit(1).layoutPriority(1)
+                    Text(run.repo).fontWeight(.semibold).lineLimit(1).layoutPriority(1)
                     Text(run.branch).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
                 }
-                Text("\(run.workflow): \(run.title)").font(.caption).foregroundColor(.secondary).lineLimit(1)
+                Text("\(run.workflow): \(run.shortTitle)").font(.callout).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 1) {
-                Text(stateText).foregroundColor(item.needsAttention ? .primary : .secondary)
+                Text(stateText).font(.callout.weight(item.needsAttention ? .semibold : .regular)).foregroundColor(item.needsAttention ? .primary : .secondary)
                 HStack(spacing: 6) {
                     Text(staleTime ?? Format.time(run.startedAt))
                     duration
@@ -73,7 +80,7 @@ struct RunRow: View {
     }
 
     private var spoken: String {
-        [stateText, run.repo, run.branch, run.workflow, Format.time(run.startedAt), run.duration.map(Format.duration)]
+        [stateText, run.repo, run.branch, run.workflow, run.title, staleTime ?? Format.time(run.startedAt), run.duration.map(Format.duration)]
             .compactMap { $0 }.joined(separator: ", ")
     }
 }
@@ -83,7 +90,7 @@ private struct JobList: View {
     var run: Run
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             switch monitor.details[Monitor.RunKey(run)] {
             case let .loaded(jobs):
                 if jobs.isEmpty { Text("잡이 없습니다").foregroundColor(.secondary) }
@@ -101,7 +108,7 @@ private struct JobList: View {
     @ViewBuilder private func job(_ job: Job) -> some View {
         HStack(spacing: 6) {
             Image(systemName: job.state.symbol).accessibilityHidden(true).foregroundColor(job.state.tint).frame(width: 16)
-            Text(job.name).lineLimit(1).truncationMode(.middle)
+            Text(job.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 6)
             Text([job.label, job.duration.map(Format.duration)].compactMap { $0 }.joined(separator: " "))
                 .font(.caption).foregroundColor(.secondary).monospacedDigit().fixedSize()
@@ -114,6 +121,7 @@ private struct JobList: View {
                 Spacer()
                 Button(monitor.logs[job.id] == nil ? "로그 끝부분" : "로그 접기") { monitor.toggleLog(run, job: job) }
                     .controlSize(.small)
+                    .accessibilityLabel("\(job.name) 로그 \(monitor.logs[job.id] == nil ? "끝부분 보기" : "접기")")
             }
             .padding(.leading, 22)
             switch monitor.logs[job.id] {
@@ -132,7 +140,7 @@ private struct LogBox: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                Text(text).font(.system(size: 10.5, design: .monospaced)).textSelection(.enabled)
+                Text(text).font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(8).id("log")
             }
             .onAppear { proxy.scrollTo("log", anchor: .bottom) }
