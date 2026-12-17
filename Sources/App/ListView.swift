@@ -1,0 +1,259 @@
+import SwiftUI
+
+struct ListView: View {
+    @ObservedObject var monitor: Monitor
+    var openSettings: () -> Void
+    var openLink: (URL) -> Void
+    @State private var picking: Picking?
+
+    enum Picking { case repos, branches }
+
+    var body: some View {
+        let items = monitor.shownItems
+        VStack(spacing: 0) {
+            header
+            if monitor.prefs.isConfigured {
+                notices
+                filters
+                Divider()
+                switch picking {
+                case .repos: PickList(title: "레포", names: monitor.repoNames, picked: $monitor.prefs.repos) { picking = nil }
+                case .branches: PickList(title: "브랜치", names: monitor.branchNames, picked: $monitor.prefs.branches) { picking = nil }
+                case nil: list(items)
+                }
+            } else {
+                welcome
+            }
+            Divider()
+            footer
+        }
+        .frame(width: 440, height: 580)
+    }
+
+    // MARK: - 머리
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(monitor.glance.text).font(.headline)
+                if let time = monitor.infoTime {
+                    Text(monitor.isLost ? "아래 목록은 \(Format.time(time))의 정보입니다" : "\(Format.time(time))에 확인했습니다")
+                        .font(.caption).foregroundColor(monitor.isLost ? .primary : .secondary)
+                }
+            }
+            Spacer()
+            if monitor.isChecking { ProgressView().controlSize(.small).accessibilityLabel("확인하는 중") }
+            Button { monitor.refreshNow() } label: { Image(systemName: "arrow.clockwise") }
+                .help("지금 확인").accessibilityLabel("지금 확인")
+            Button(action: openSettings) { Image(systemName: "gearshape") }
+                .help("설정").accessibilityLabel("설정")
+        }
+        .buttonStyle(.borderless)
+        .padding(12)
+    }
+
+    @ViewBuilder private var notices: some View {
+        if let notice = monitor.trouble?.notice { Notice(text: notice.text, action: notice.action, run: act) }
+        if monitor.trouble == nil, let rate = monitor.usage.rate, (Schedule.slowdown(rate, now: Date()) ?? 4) > 1 {
+            Notice(text: "GitHub 호출 한도가 \(rate.limit)번 중 \(rate.remaining)번 남아 확인 간격을 늘렸습니다. \(Format.time(rate.reset))에 풀립니다.")
+        }
+        if monitor.ssoPartial { Notice(text: "SSO 승인을 받지 않아 빠진 레포가 있습니다.") }
+        let denied = monitor.deniedRepos
+        if !denied.isEmpty { repoNotice("볼 권한이 없는 레포", denied) }
+        let unsure = monitor.unsureRepos.filter { !denied.contains($0) }
+        if !unsure.isEmpty, !monitor.isLost { repoNotice("새로 확인하지 못한 레포", unsure) }
+    }
+
+    private func repoNotice(_ title: String, _ names: [String]) -> some View {
+        Notice(text: "\(title) \(names.count)개: \(names.prefix(3).joined(separator: ", "))\(names.count > 3 ? " 등" : "")")
+            .help(names.joined(separator: "\n"))
+    }
+
+    private func act(_ action: Notice.Action) {
+        switch action {
+        case .settings: openSettings()
+        case .retry: monitor.refreshNow()
+        case let .open(url): openLink(url)
+        }
+    }
+
+    private var filters: some View {
+        HStack(spacing: 8) {
+            filterButton("레포", monitor.prefs.repos, .repos)
+            filterButton("브랜치", monitor.prefs.branches, .branches)
+            Spacer()
+            Toggle("내 실행만", isOn: $monitor.prefs.mineOnly).toggleStyle(.checkbox)
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 12).padding(.bottom, 8)
+    }
+
+    private func filterButton(_ title: String, _ picked: Set<String>, _ target: Picking) -> some View {
+        let value = picked.isEmpty ? "모두" : picked.count == 1 ? picked.first! : "\(picked.count)개"
+        return Button { picking = picking == target ? nil : target } label: {
+            HStack(spacing: 4) {
+                Text("\(title): \(value)").lineLimit(1).truncationMode(.middle)
+                Image(systemName: picking == target ? "chevron.up" : "chevron.down").imageScale(.small)
+            }
+            .frame(maxWidth: 140)
+        }
+        .fixedSize()
+    }
+
+    // MARK: - 목록
+
+    @ViewBuilder private func list(_ items: [Status.Item]) -> some View {
+        if items.isEmpty {
+            VStack(spacing: 6) {
+                Spacer()
+                if monitor.isLoading, !monitor.isLost {
+                    ProgressView()
+                    Text("실행을 불러오는 중입니다").foregroundColor(.secondary)
+                } else if monitor.isLost {
+                    Text("아직 불러온 실행이 없습니다").foregroundColor(.secondary)
+                } else {
+                    Text("최근 \(monitor.prefs.windowDays)일 동안 조건에 맞는 실행이 없습니다").foregroundColor(.secondary)
+                }
+                Spacer()
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            // 구역마다 ForEach를 나누면, 구역을 옮긴 줄이 옛 상태로 남는다. 그래서 한 목록에 제목을 끼운다.
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                        if index == 0 || items[index - 1].needsAttention != item.needsAttention {
+                            sectionTitle(item.needsAttention ? "먼저 볼 것" : "최근 실행")
+                        }
+                        RunRow(monitor: monitor, item: item, openLink: openLink)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .opacity(monitor.isLost ? 0.55 : 1)
+        }
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title).font(.caption.weight(.semibold)).foregroundColor(.secondary)
+            .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var welcome: some View {
+        VStack(spacing: 12) {
+            Spacer()
+            Image(systemName: "point.3.connected.trianglepath.dotted").font(.system(size: 34)).foregroundColor(.secondary)
+            Text("지켜볼 GitHub 계정과 조직을 골라 주세요").font(.headline)
+            Text("gh CLI에 로그인돼 있으면 그 계정을 바로 쓸 수 있습니다.").foregroundColor(.secondary)
+            Button("설정 열기", action: openSettings).keyboardShortcut(.defaultAction)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var footer: some View {
+        HStack {
+            if monitor.prefs.isConfigured {
+                Text("\(monitor.prefs.owner), 레포 \(monitor.pickedCount)개").lineLimit(1)
+            }
+            Spacer()
+            Button("끝내기") { NSApp.terminate(nil) }.buttonStyle(.borderless)
+        }
+        .font(.caption).foregroundColor(.secondary)
+        .padding(.horizontal, 12).padding(.vertical, 8)
+    }
+}
+
+// MARK: - 알림 띠
+
+extension Monitor.Trouble {
+    var notice: (text: String, action: Notice.Action?) {
+        switch self {
+        case .token(.ghMissing):
+            return ("gh를 찾지 못했습니다. 터미널에서 brew install gh로 설치하거나 설정에서 gh의 위치를 정해 주세요.", .settings)
+        case .token(.ghLoggedOut):
+            return ("gh에 이 계정이 로그인돼 있지 않습니다. 터미널에서 gh auth login을 실행해 주세요. gh 2.40 이상이 필요합니다.", .settings)
+        case .token(.keychainEmpty):
+            return ("저장된 토큰이 없습니다. 설정에서 토큰을 붙여 넣어 주세요.", .settings)
+        case let .token(.keychainFailed(code)):
+            return ("키체인에서 토큰을 읽지 못했습니다(오류 \(code)). 접근을 허용하거나 토큰을 다시 붙여 넣어 주세요.", .settings)
+        case .unauthorized:
+            return ("GitHub이 토큰을 받지 않습니다. 토큰이 만료됐거나 취소됐습니다. gh를 쓰면 gh auth login을, 아니면 새 토큰을 넣어 주세요.", .settings)
+        case let .sso(url):
+            return ("이 조직은 SSO 승인이 필요합니다. 브라우저에서 토큰을 승인한 뒤 다시 확인해 주세요.", url.map { .open($0) } ?? .retry)
+        case .offline:
+            return ("네트워크에 연결하지 못했습니다. 연결되면 바로 다시 확인합니다.", .retry)
+        case let .limited(until):
+            return ("GitHub 호출 한도에 가까워 \(Format.time(until))까지 확인을 멈췄습니다.", nil)
+        case let .server(code):
+            return ("GitHub이 오류 \(code)을 보냈습니다. 잠시 뒤에 다시 확인합니다.", .retry)
+        case .ownerDenied:
+            return ("이 조직의 레포 목록을 볼 수 없습니다. 조직 이름과 토큰의 권한을 확인해 주세요.", .settings)
+        }
+    }
+}
+
+struct Notice: View {
+    enum Action: Equatable {
+        case settings, retry, open(URL)
+        var label: String {
+            switch self {
+            case .settings: return "설정"
+            case .retry: return "다시 확인"
+            case .open: return "승인 열기"
+            }
+        }
+    }
+
+    var text: String
+    var action: Action?
+    var run: (Action) -> Void = { _ in }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "info.circle").accessibilityHidden(true)
+            Text(text).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if let action { Button(action.label) { run(action) }.controlSize(.small) }
+        }
+        .font(.callout)
+        .padding(8)
+        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+        .padding(.horizontal, 12).padding(.bottom, 8)
+    }
+}
+
+// MARK: - 고르기
+
+struct PickList: View {
+    var title: String
+    var names: [String]
+    @Binding var picked: Set<String>
+    var done: () -> Void
+    @State private var search = ""
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                TextField("\(title) 찾기", text: $search).textFieldStyle(.roundedBorder)
+                Button("모두 보기") { picked = [] }.disabled(picked.isEmpty)
+                Button("완료", action: done).keyboardShortcut(.defaultAction)
+            }
+            .padding(12)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(names.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }, id: \.self) { name in
+                        Toggle(name, isOn: Binding(get: { picked.contains(name) },
+                                                   set: { if $0 { picked.insert(name) } else { picked.remove(name) } }))
+                            .toggleStyle(.checkbox)
+                    }
+                }
+                .padding(.horizontal, 12).padding(.bottom, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Text(picked.isEmpty ? "고른 것이 없어 모두 봅니다" : "\(picked.count)개만 봅니다")
+                .font(.caption).foregroundColor(.secondary).padding(6)
+        }
+    }
+}

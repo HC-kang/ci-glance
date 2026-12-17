@@ -1,0 +1,31 @@
+name: PR checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-build-smoke:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: 시험
+        run: scripts/run-tests.sh
+      - name: 빌드
+        run: ./build.sh
+      - name: 지어낸 자료로 3초 띄우기
+        run: |
+          CIGLANCE_DEMO=busy CIGLANCE_WINDOW=list,settings build/CIGlance.app/Contents/MacOS/CIGlance &
+          pid=$!
+          sleep 3
+          kill -0 "$pid"  # 아직 떠 있어야 한다
+          kill "$pid"

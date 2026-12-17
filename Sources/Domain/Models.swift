@@ -1,0 +1,111 @@
+import Foundation
+
+/// GitHub 실행 하나. 다시 돌린 실행은 `id`가 같고 `attempt`가 다르다.
+struct Run: Equatable, Identifiable {
+    var id: Int
+    var attempt: Int
+    var number: Int
+    var workflowID: Int
+    var workflow: String
+    var title: String
+    var repo: String
+    var branch: String
+    var event: String
+    var status: String
+    var conclusion: String?
+    var startedAt: Date
+    var updatedAt: Date
+    var actor: String?
+    var triggeredBy: String?
+    var url: URL?
+
+    var isCompleted: Bool { status == "completed" }
+    var isPullRequest: Bool { ["pull_request", "pull_request_target", "merge_group"].contains(event) }
+
+    // ponytail: updated_at이 끝난 시각이다(GitHub 화면과 같다). 나중에 로그를 지우면 늘어날 수 있다.
+    var duration: TimeInterval? { isCompleted ? max(0, updatedAt.timeIntervalSince(startedAt)) : nil }
+
+    func isMine(_ login: String) -> Bool {
+        [actor, triggeredBy].contains { $0?.caseInsensitiveCompare(login) == .orderedSame }
+    }
+}
+
+struct Job: Decodable, Equatable, Identifiable {
+    struct Step: Decodable, Equatable {
+        var name: String
+        var number: Int
+        var conclusion: String?
+        var startedAt: Date?
+        var completedAt: Date?
+    }
+
+    var id: Int
+    var name: String
+    var status: String
+    var conclusion: String?
+    var startedAt: Date?
+    var completedAt: Date?
+    var steps: [Step]?
+
+    var failedSteps: [Step] { (steps ?? []).filter { RunState.failures.contains($0.conclusion ?? "") } }
+    var duration: TimeInterval? {
+        guard let startedAt, let completedAt, conclusion != "skipped" else { return nil }
+        return max(0, completedAt.timeIntervalSince(startedAt))
+    }
+}
+
+struct Repo: Decodable, Equatable {
+    var name: String
+    var pushedAt: Date?
+    var archived: Bool?
+    var disabled: Bool?
+}
+
+struct RunPage: Decodable { var workflowRuns: [Run] }
+struct JobPage: Decodable { var jobs: [Job] }
+struct Account: Decodable { var login: String }
+
+extension Run: Decodable {
+    private enum Key: String, CodingKey {
+        case id, runAttempt, runNumber, workflowId, name, displayTitle, headBranch, event, status, conclusion
+        case createdAt, runStartedAt, updatedAt, actor, triggeringActor, htmlUrl, repository, headRepository
+    }
+    private struct RepoRef: Decodable { var name: String; var fullName: String }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        id = try c.decode(Int.self, forKey: .id)
+        attempt = try c.decodeIfPresent(Int.self, forKey: .runAttempt) ?? 1
+        number = try c.decode(Int.self, forKey: .runNumber)
+        workflowID = try c.decode(Int.self, forKey: .workflowId)
+        workflow = try c.decodeIfPresent(String.self, forKey: .name) ?? "이름 없는 워크플로"
+        title = try c.decodeIfPresent(String.self, forKey: .displayTitle) ?? ""
+        event = try c.decode(String.self, forKey: .event)
+        status = try c.decodeIfPresent(String.self, forKey: .status) ?? ""
+        conclusion = try c.decodeIfPresent(String.self, forKey: .conclusion)
+        let created = try c.decode(Date.self, forKey: .createdAt)
+        startedAt = try c.decodeIfPresent(Date.self, forKey: .runStartedAt) ?? created
+        updatedAt = try c.decode(Date.self, forKey: .updatedAt)
+        actor = try c.decodeIfPresent(Account.self, forKey: .actor)?.login
+        triggeredBy = try c.decodeIfPresent(Account.self, forKey: .triggeringActor)?.login
+        url = try c.decodeIfPresent(String.self, forKey: .htmlUrl).flatMap(GitHubLink.url)
+        let base = try c.decode(RepoRef.self, forKey: .repository)
+        repo = base.name
+        // 포크의 main이 이 레포의 main과 섞이지 않게 이름을 나눈다.
+        let head = try c.decodeIfPresent(RepoRef.self, forKey: .headRepository)
+        let name = try c.decodeIfPresent(String.self, forKey: .headBranch) ?? "브랜치 없음"
+        if let head, head.fullName != base.fullName {
+            branch = "\(head.fullName.prefix { $0 != "/" }):\(name)"
+        } else {
+            branch = name
+        }
+    }
+}
+
+/// 앱이 여는 주소는 github.com의 https 주소뿐이다.
+enum GitHubLink {
+    static func url(_ text: String) -> URL? {
+        guard let url = URL(string: text), url.scheme == "https", url.host == "github.com" else { return nil }
+        return url
+    }
+}

@@ -1,0 +1,33 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: 태그와 VERSION이 같은지 보기
+        run: test "v$(cat VERSION)" = "$GITHUB_REF_NAME"
+      - name: 시험과 빌드
+        run: |
+          scripts/run-tests.sh
+          ./build.sh
+      - name: 묶고 SHA-256 적기
+        run: |
+          mkdir -p dist
+          name="CIGlance-$(cat VERSION).zip"
+          ditto -c -k --keepParent build/CIGlance.app "dist/$name"
+          (cd dist && shasum -a 256 "$name" > "$name.sha256")
+      - name: 릴리스 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="$(awk -v v="$(cat VERSION)" '$0 ~ "^## \\[" v "\\]"{f=1;next} /^## \[/{f=0} f' CHANGELOG.md)"
+          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes "${notes:-CHANGELOG.md 참고}"
