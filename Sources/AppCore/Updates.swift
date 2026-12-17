@@ -36,9 +36,12 @@ extension Monitor {
         if manual { update = .checking }
         do {
             let release = try await latest()
+            // 기다리는 사이에 설치가 시작됐으면 그 상태를 덮지 않는다.
+            if case .installing = update { return }
             update = Updater.isNewer(release.tag, than: current) ? .available(release) : .upToDate
         } catch {
-            update = manual ? .failed("새 판을 확인하지 못했습니다. 네트워크를 확인해 주세요.", nil) : before
+            if case .installing = update { return }
+            update = manual ? .failed(Self.message(error, checking: true), nil) : before
         }
     }
 
@@ -47,6 +50,11 @@ extension Monitor {
                        fetch: @escaping (URL) async throws -> Data = { try await ReleaseFeed.fetch($0) }) async -> Bool {
         guard let release = update.release else { return false }
         if case .installing = update { return false }
+        // 격리된 위치에서 돌면 받기 전에 멈춘다.
+        if target.path.contains("/AppTranslocation/") {
+            update = .failed(Self.message(UpdateError.translocated), release)
+            return false
+        }
         update = .installing(release)
         let name = String(format: Updater.archive, release.version)
         do {
@@ -67,7 +75,11 @@ extension Monitor {
         }
     }
 
-    static func message(_ error: Error) -> String {
+    static func message(_ error: Error, checking: Bool = false) -> String {
+        if case .limited = error as? APIError {
+            return "GitHub 요청 한도에 걸렸습니다. 한 시간쯤 뒤에 다시 해 주세요."
+        }
+        if checking { return "새 판을 확인하지 못했습니다. 네트워크를 확인해 주세요." }
         switch error as? UpdateError {
         case .missingAsset: return "릴리스에 설치 파일이나 검증 값이 없습니다. 릴리스 페이지에서 받아 주세요."
         case .badChecksum: return "받은 파일의 SHA-256이 릴리스의 값과 다릅니다. 설치하지 않았습니다."

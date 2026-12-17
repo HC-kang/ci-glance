@@ -29,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private let network = NWPathMonitor()
     private var activity: NSObjectProtocol?
     private var updateChecks: Task<Void, Never>?
+    private var relaunching = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -108,12 +109,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     /// 바뀐 앱을 새로 켜고 이 앱은 끝낸다. 새 앱을 켜지 못하면 이 앱을 그대로 둔다.
     private func relaunch() {
+        guard !relaunching else { return }
+        relaunching = true
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
         NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) { _, error in
             DispatchQueue.main.async {
                 if let error {
                     NSLog("새 판을 켜지 못했습니다: %@", "\(error)")
+                    self.relaunching = false
                     self.monitor.update = .failed("새 판을 설치했지만 다시 켜지 못했습니다. 앱을 끝내고 다시 열어 주세요.", nil)
                     return
                 }

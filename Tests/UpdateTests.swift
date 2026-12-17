@@ -147,3 +147,50 @@ func updateTests() async {
     check("zip이나 SHA256SUMS가 없으면 받지 않는다", !missing)
     equal("없을 때 알리는 글", monitor.update, .failed(Monitor.message(UpdateError.missingAsset), release("v9.1.0", assets: ["CIGlance-9.1.0.dmg"])))
 }
+
+@MainActor
+func updateEdgeTests() async {
+    print("업데이트 경계")
+    let hash1 = String(repeating: "1", count: 40), hash2 = String(repeating: "2", count: 40)
+    equal("릴리스 글에 CDHash가 둘이면 마지막 값을 쓴다", Updater.cdhash("바뀐 것: CDHash=\(hash1)\n\n## 서명 확인\nCDHash=\(hash2)"), hash2)
+
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ciglance-edge-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let good = fakeRelease(in: folder, version: "9.0.0")
+    // CIGlance.app 자리에 진짜 앱을 가리키는 링크를 둔 zip
+    let links = folder.appendingPathComponent("links")
+    try! FileManager.default.createDirectory(at: links, withIntermediateDirectories: true)
+    try! FileManager.default.createSymbolicLink(at: links.appendingPathComponent("CIGlance.app"), withDestinationURL: folder.appendingPathComponent("CIGlance.app"))
+    let zipURL = folder.appendingPathComponent("link.zip")
+    shell("/usr/bin/ditto", ["-c", "-k", links.path, zipURL.path])
+    let (_, listing) = shell("/usr/bin/zipinfo", [zipURL.path])
+    check("시험용 zip이 링크를 담는다", listing.contains("lrwx"), listing)
+    let linkZip = try! Data(contentsOf: zipURL)
+    let target = oldApp(in: folder)
+    equal("CIGlance.app이 링크면 바꾸지 않는다",
+          installError { try Updater.install(zip: linkZip, sha256: sha256(linkZip), cdhash: good.cdhash, version: "9.0.0", over: target) },
+          .badSignature)
+    check("링크를 거부한 뒤에도 원래 앱이 그대로다", FileManager.default.fileExists(atPath: target.appendingPathComponent("Contents/old").path))
+
+    // 확인을 기다리는 사이에 설치가 시작되면 설치 상태를 덮지 않는다.
+    let monitor = Monitor(defaults: UserDefaults(suiteName: "ciglance-edge-\(UUID().uuidString)")!, demo: true)
+    let release = ReleaseFeed.Release(tag: "v9.1.0", notes: "", assets: [])
+    monitor.update = .installing(release)
+    await monitor.checkForUpdate(current: "9.0.0") { release }
+    equal("설치 중에는 확인 결과로 덮지 않는다", monitor.update, .installing(release))
+    let second = await monitor.installUpdate(over: target) { _ in Data() }
+    check("설치 중에는 두 번째 설치를 시작하지 않는다", !second)
+
+    monitor.update = .available(release)
+    let moved = await monitor.installUpdate(over: URL(fileURLWithPath: "/private/var/folders/x/AppTranslocation/y/d/CIGlance.app")) { url in
+        check("격리된 위치면 받지 않는다", false, url.absoluteString)
+        return Data()
+    }
+    check("격리된 위치면 설치하지 않는다", !moved)
+    equal("격리된 위치 안내", monitor.update, .failed(Monitor.message(UpdateError.translocated), release))
+
+    monitor.update = .none
+    await monitor.checkForUpdate(manual: true, current: "9.0.0") { throw APIError.limited(until: Date()) }
+    equal("한도에 걸리면 한도라고 알린다", monitor.update, .failed("GitHub 요청 한도에 걸렸습니다. 한 시간쯤 뒤에 다시 해 주세요.", nil))
+}

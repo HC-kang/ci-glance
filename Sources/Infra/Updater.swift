@@ -34,8 +34,11 @@ enum Updater {
 
     /// 릴리스 글의 「서명 확인」에 적힌 `CDHash=…` 값.
     static func cdhash(_ notes: String) -> String? {
-        guard let range = notes.range(of: "CDHash=[0-9a-f]{40}", options: .regularExpression) else { return nil }
-        return String(notes[range].dropFirst("CDHash=".count))
+        // 설치 안내는 바뀐 것 뒤에 붙는다. 그래서 마지막 값을 쓴다.
+        let pattern = try! NSRegularExpression(pattern: "CDHash=([0-9a-f]{40})")
+        guard let match = pattern.matches(in: notes, range: NSRange(notes.startIndex..., in: notes)).last,
+              let range = Range(match.range(at: 1), in: notes) else { return nil }
+        return String(notes[range])
     }
 
     struct Signature: Equatable {
@@ -48,7 +51,7 @@ enum Updater {
     static func signature(_ app: URL) -> Signature? {
         var code: SecStaticCode?
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code else { return nil }
-        let strict = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode)
+        let strict = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode | kSecCSRestrictSymlinks)
         guard SecStaticCodeCheckValidity(code, strict, nil) == errSecSuccess else { return nil }
         var info: CFDictionary?
         guard SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
@@ -78,6 +81,8 @@ enum Updater {
         guard unzip(zipFile, to: folder) else { throw UpdateError.unzipFailed }
 
         let app = folder.appendingPathComponent("CIGlance.app")
+        // 링크를 옮기면 링크가 가리키는 임시 폴더가 지워져 앱이 사라진다.
+        guard (try? app.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { throw UpdateError.badSignature }
         guard let signature = signature(app), signature.identifier == bundleID, signature.adhoc,
               signature.cdhash == cdhash.lowercased() else { throw UpdateError.badSignature }
         guard let plist = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
