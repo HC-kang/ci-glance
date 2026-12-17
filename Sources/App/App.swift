@@ -63,6 +63,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = app
         app.addItem(withTitle: "설정…", action: #selector(openSettings), keyEquivalent: ",").target = self
         app.addItem(withTitle: "CI Glance 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let file = NSMenu(title: "파일")
+        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = file
+        file.addItem(withTitle: "창 닫기", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         let edit = NSMenu(title: "편집")
         menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = edit
         for (name, action, key) in [("실행 취소", "undo:", "z"), ("다시 실행", "redo:", "Z"),
@@ -141,6 +144,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let window = settings ?? makeWindow("CI Glance 설정", SettingsView(monitor: monitor, isDemo: demo != nil))
         settings = window
         window.center()
+        if demo != nil && hasListPreview {
+            window.orderBack(nil)
+            return
+        }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }

@@ -80,8 +80,8 @@ struct ListView: View {
                         ("실패", failed, Style.ink(.failed, scheme)),
                         ("배포 안 됨", undeployed, Style.ink(.undeployed, scheme)),
                         ("승인 대기", waiting, Style.ink(.waiting, scheme)),
-                        ("도는 중", running, Style.ink(.running, scheme)),
-                        ("확인 못 한 레포", unsure, .secondary)
+                        ("도는 중", running, .primary),
+                        ("확인 못 한 레포", unsure, Style.secondary)
                     ]
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 14) {
@@ -89,7 +89,7 @@ struct ListView: View {
                                 let (label, count, color) = counts[i]
                                 if count > 0 {
                                     HStack(alignment: .firstTextBaseline, spacing: Style.tight) {
-                                        Text(label).font(Style.label)
+                                        Text(label).font(Style.detail)
                                         Text("\(count)").font(Style.count).monospacedDigit()
                                             .foregroundColor(color)
                                     }
@@ -111,12 +111,12 @@ struct ListView: View {
                             Text("확인함 \(count)").fixedSize().accessibilityHidden(true)
                             Divider().frame(height: 10)
                         }
-                        Text(monitor.prefs.owner).lineLimit(1).truncationMode(.middle)
+                        Text(monitor.prefs.owner).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                         Text("레포 \(monitor.pickedCount)개").fixedSize()
                         if let time = monitor.infoTime {
                             Divider().frame(height: 10)
                             Text(monitor.isLost ? "\(Format.time(time)) 기준" : "\(Format.time(time)) 확인")
-                                .fixedSize().foregroundColor(monitor.isLost ? .primary : .secondary)
+                                .fixedSize().foregroundColor(monitor.isLost ? .primary : Style.secondary)
                         }
                     }
                     .font(Style.caption).foregroundColor(Style.secondary)
@@ -228,6 +228,7 @@ struct ListView: View {
     // MARK: - 목록
 
     @ViewBuilder private func list(_ model: RunList) -> some View {
+        let lost = monitor.isLost
         if model.rows.isEmpty {
             VStack(spacing: 6) {
                 Spacer()
@@ -287,7 +288,7 @@ struct ListView: View {
                                                 StatusGlyph(state: state)
                                                 Text(title).fontWeight(.medium).padding(.leading, 4)
                                                 Spacer()
-                                                Text("\(count)개").font(Style.label).monospacedDigit().foregroundColor(Style.ink(state, scheme))
+                                                Text("\(count)개").font(Style.label).monospacedDigit().foregroundColor(Style.secondary)
                                             }
                                             .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 7).contentShape(Rectangle())
                                         }
@@ -296,7 +297,11 @@ struct ListView: View {
                                         .accessibilityLabel("\(title) \(count)개")
                                         .accessibilityValue(open ? "펼쳐짐" : "접힘")
                                     case let .run(item):
-                                        RunRow(monitor: monitor, item: item, openLink: openLink, selected: selection == row.id, hide: { hide(item.run) }) { selection = row.id }
+                                        RunRow(monitor: monitor, item: item,
+                                               isOpen: monitor.expanded.contains(item.id), lost: lost,
+                                               time: timeLabel(item.run), openLink: openLink, selected: selection == row.id,
+                                               hide: { hide(item.run) }, select: { selection = row.id })
+                                            .equatable()
                                     }
                                 }
                                 .background(selection == row.id ? Style.selection : .clear)
@@ -315,8 +320,16 @@ struct ListView: View {
                 .onChange(of: selection) { if let key = $0 { proxy.scrollTo(key) } }
                 .background { if !searchFocused { keys } }
             }
-            .opacity(monitor.isLost ? 0.75 : 1)
+            .opacity(lost ? 0.75 : 1)
         }
+    }
+
+    private func timeLabel(_ run: Run) -> String {
+        if let state = monitor.watched[run.repo], state.failures > 0 || monitor.isUnsure(state),
+           let time = state.checkedAt {
+            return "\(Format.time(time)) 기준"
+        }
+        return Format.time(run.startedAt)
     }
 
     private func toggle(_ group: RunList.Group) {
@@ -501,7 +514,7 @@ struct Notice: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: Style.gap) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange).accessibilityHidden(true)
+            StatusGlyph(state: .undeployed)
             Text(text).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let action { Button(action.label) { run(action) }.controlSize(.small).fixedSize() }

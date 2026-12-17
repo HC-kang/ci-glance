@@ -2,6 +2,8 @@ import SwiftUI
 import UserNotifications
 
 struct SettingsView: View {
+    private static let icon: NSImage = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
+        .flatMap { NSImage(contentsOf: $0) } ?? NSApp.applicationIconImage ?? NSImage(size: NSSize(width: 48, height: 48))
     @ObservedObject var monitor: Monitor
     var isDemo = false
 
@@ -24,7 +26,7 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(nsImage: NSApp.applicationIconImage).resizable()
+                Image(nsImage: Self.icon).resizable()
                     .frame(width: 48, height: 48).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Style.tight) {
                     Text("CI Glance").font(Style.title)
@@ -81,7 +83,7 @@ struct SettingsView: View {
     private func choice(_ name: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: symbol).frame(width: 20).foregroundColor(selected ? .accentColor : .secondary)
+                Image(systemName: symbol).frame(width: 20).foregroundColor(selected ? .accentColor : Style.secondary)
                 Text(name).fontWeight(selected ? .semibold : .regular)
                 Spacer()
                 if selected {

@@ -139,6 +139,10 @@ func scheduleTests() {
     func tier(pushed: TimeInterval?, _ runs: [Run] = []) -> Schedule.Tier {
         Schedule.Activity(runs).tier(pushedAt: pushed.map { t0 - $0 }, now: t0)
     }
+    equal("레포 확인 간격을 초 단위로 유지한다",
+          [Schedule.Tier.hot, .warm, .cold, .idle].map(\.rawValue), [20, 120, 600, 1800])
+    equal("push 후 10분과 하루 경계에서 간격을 바꾼다",
+          [599, 600, 86399, 86400].map { tier(pushed: Double($0)) }, [.hot, .cold, .cold, .idle])
     equal("방금 push된 레포", tier(pushed: 300), .hot)
     equal("도는 실행이 있는 레포", tier(pushed: 5 * 86_400, [makeRun(1, nil, at: t0 - 600)]), .hot)
     equal("오늘 push된 레포", tier(pushed: 7200, [makeRun(1, "success", at: t0 - 7200)]), .warm)

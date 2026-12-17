@@ -9,52 +9,45 @@ enum Style {
     static let radius: CGFloat = 7
     static let emptySymbol = Font.largeTitle
     static let title = Font.title3.weight(.semibold)
-    static let count = Font.system(size: 20, weight: .semibold, design: .rounded)
+    static let count = Font.system(size: 15, weight: .semibold)
     static let heading = Font.headline
     static let label = Font.callout.weight(.semibold)
     static let detail = Font.callout
     static let caption = Font.caption
     static let code = Font.system(size: 11, design: .monospaced)
-    static let secondary = Color.secondary
+    static let secondary = Color(nsColor: NSColor(name: nil) { appearance in
+        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return Ink.muted.nsColor(dark: dark)
+    })
     static let selection = Color.accentColor.opacity(0.14)
     static let hover = Color.primary.opacity(0.055)
     static let surface = Color(nsColor: .textBackgroundColor)
 
+    // primer/primitives의 fgColor 값. 선택과 키보드 초점은 macOS 강조색을 유지한다.
+    enum Ink {
+        case danger, attention, muted
+
+        func color(_ scheme: ColorScheme) -> Color {
+            Color(nsColor: nsColor(dark: scheme == .dark))
+        }
+
+        func nsColor(dark: Bool) -> NSColor {
+            let rgb: Int
+            switch self {
+            case .danger: rgb = dark ? 0xf85149 : 0xd1242f
+            case .attention: rgb = dark ? 0xd29922 : 0x9a6700
+            case .muted: rgb = dark ? 0x9198a1 : 0x59636e
+            }
+            return NSColor(srgbRed: CGFloat(rgb >> 16) / 255,
+                         green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
+        }
+    }
+
     static func ink(_ state: RunState, _ scheme: ColorScheme) -> Color {
         switch state {
-        case .failed: return scheme == .light ? Color(red: 0.75, green: 0.11, blue: 0.16) : Color(red: 1, green: 0.41, blue: 0.39)
-        case .waiting, .undeployed: return scheme == .light ? Color(red: 0.64, green: 0.32, blue: 0.02) : .orange
-        case .running: return scheme == .light ? Color(red: 0.10, green: 0.33, blue: 0.77) : .cyan
-        case .deployPending: return scheme == .light ? Color(red: 0.48, green: 0.22, blue: 0.70) : .purple
-        case .queued: return .primary
-        default: return state.tint
-        }
-    }
-}
-
-extension RunState {
-    var symbol: String {
-        switch self {
-        case .failed: return "xmark.octagon.fill"
-        case .running: return "arrow.triangle.2.circlepath"
-        case .queued: return "clock"
-        case .waiting: return "hand.raised.fill"
-        case .undeployed: return "exclamationmark.triangle.fill"
-        case .deployPending: return "shippingbox"
-        case .success: return "checkmark.circle"
-        case .cancelled: return "slash.circle"
-        case .skipped: return "minus.circle"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .failed: return .red
-        case .running: return .blue
-        case .waiting, .undeployed: return .orange
-        case .deployPending: return .purple
-        case .success: return .green
-        case .queued, .cancelled, .skipped: return .secondary
+        case .failed: return Ink.danger.color(scheme)
+        case .waiting, .undeployed, .running: return Ink.attention.color(scheme)
+        default: return Ink.muted.color(scheme)
         }
     }
 }
@@ -112,11 +105,26 @@ struct ToolButton: ButtonStyle {
 struct StatusGlyph: View {
     let state: RunState
     var current = true
+    @Environment(\.colorScheme) private var scheme
+
+    private var symbol: String {
+        switch state {
+        case .failed: return "xmark.circle"
+        case .undeployed: return "exclamationmark.circle"
+        case .waiting: return "pause.circle"
+        case .running: return "circle.lefthalf.filled"
+        case .queued: return "clock"
+        case .deployPending: return "ellipsis.circle"
+        case .success: return "checkmark.circle"
+        case .cancelled: return "slash.circle"
+        case .skipped: return "minus.circle"
+        }
+    }
+
     var body: some View {
-        let color = current ? state.tint : Color.secondary
-        Image(systemName: state.symbol)
-            .font(.system(size: 16, weight: .medium))
-            .foregroundColor(color)
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .medium))
+            .foregroundColor(current ? Style.ink(state, scheme) : Style.Ink.muted.color(scheme))
             .frame(width: 20, height: 20)
             .accessibilityHidden(true)
     }
