@@ -27,7 +27,7 @@ struct RunRow: View {
                     .accessibilityHint("GitHub 실행 페이지를 엽니다")
                     .accessibilityActions {
                         if item.canReview { Button(reviewLabel, action: review) }
-                        Button("이 줄기 안 보기", action: hide)
+                        Button("계속 안 보기", action: hide)
                     }
                 // 나타날 때 옆의 글이 밀리지 않게 자리를 늘 차지하고, 평소에는 흐리게 둔다.
                 if item.canReview {
@@ -46,7 +46,7 @@ struct RunRow: View {
                     JobList(monitor: monitor, run: run)
                     Divider()
                     Button(action: hide) {
-                        Label("이 줄기 안 보기", systemImage: "eye.slash")
+                        Label("계속 안 보기", systemImage: "eye.slash")
                     }
                     .buttonStyle(.borderless).font(Style.detail)
                     .help("같은 레포, 워크플로, 브랜치, PR 여부의 실행과 알림을 숨깁니다 (⇧⌘K)")
@@ -65,7 +65,7 @@ struct RunRow: View {
         .onHover { hovering = $0 }
         .contextMenu {
             if item.canReview { Button(reviewLabel, action: review) }
-            Button("이 줄기 안 보기", action: hide)
+            Button("계속 안 보기", action: hide)
         }
     }
 

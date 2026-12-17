@@ -43,7 +43,7 @@ struct ListView: View {
             Divider()
             if let recent = monitor.prefs.hidden.first, recent.line == undoLine, picking == nil {
                 HStack {
-                    Text("\(recent.title) 줄기를 숨겼습니다").lineLimit(1).truncationMode(.middle)
+                    Text("\(recent.title) 실행을 계속 숨깁니다").lineLimit(1).truncationMode(.middle)
                     Spacer()
                     Button("되돌리기") { restore(recent.line) }.keyboardShortcut("z")
                     Button { undoLine = nil } label: { Image(systemName: "xmark") }
@@ -249,7 +249,7 @@ struct ListView: View {
                     Image(systemName: "tray").font(Style.emptySymbol).foregroundColor(Style.secondary).accessibilityHidden(true)
                     Text("최근 \(monitor.prefs.windowDays)일 동안 조건에 맞는 실행이 없습니다").font(Style.heading)
                     if !monitor.prefs.hidden.isEmpty {
-                        Button("숨긴 줄기 보기") { picking = .hidden }
+                        Button("숨긴 실행 보기") { picking = .hidden }
                     }
                     if monitor.prefs.hasFilters {
                         Button("모든 실행 보기") { monitor.prefs.clearFilters() }
@@ -329,7 +329,7 @@ struct ListView: View {
     // macOS 13에서도 키보드 탐색 설정과 관계없이 목록 안에서 동작한다.
     private var keys: some View {
         HStack {
-            Button("이 줄기 안 보기") {
+            Button("계속 안 보기") {
                 if case let .run(item) = keyboardList.rows.first(where: { $0.id == selection }) { hide(item.run) }
             }.keyboardShortcut("k", modifiers: [.command, .shift])
             Button("확인함 전환") {
@@ -404,7 +404,7 @@ struct ListView: View {
                 Spacer()
                 Button("목록으로") { picking = nil }.keyboardShortcut(.cancelAction)
             }.padding(Style.inset)
-            Text("아래 줄기의 새 실행과 알림도 숨깁니다.")
+            Text("아래 브랜치와 워크플로는 새로 돌아도 목록과 알림에서 숨깁니다.")
                 .font(Style.detail).foregroundColor(Style.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Style.inset)
             ScrollView {
