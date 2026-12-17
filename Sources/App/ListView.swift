@@ -8,33 +8,50 @@ struct ListView: View {
     @State private var expanded: Set<RunList.Group> = []
     @State private var selection: RunList.Key?
     @State private var picking: Picking?
+    @State private var query = ""
+    @State private var showSearch = false
+    @State private var shortcuts = false
+    @FocusState private var searchFocused: Bool
+    private var filtering: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    enum Picking { case repos, branches }
+    @State private var undoLine: Status.Line?
+    enum Picking { case repos, branches, hidden }
 
     var body: some View {
         let items = monitor.items
+        let model = RunList(items, expanded: expanded, query: query)
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 header
                 if monitor.prefs.isConfigured {
                     notices
                     filters
+                    if showSearch && picking == nil { searchBar(model.rows.count) }
                 }
             }
-            .background(LinearGradient(colors: [.cyan.opacity(0.09), .indigo.opacity(0.055), .clear],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing))
             if monitor.prefs.isConfigured {
                 Divider()
                 switch picking {
                 case .repos: PickList(title: "레포", names: monitor.repoNames, picked: $monitor.prefs.repos) { picking = nil }
                 case .branches: PickList(title: "브랜치", names: monitor.branchNames, picked: $monitor.prefs.branches) { picking = nil }
-                case nil: list(items)
+                case .hidden: hiddenList
+                case nil: list(model)
                 }
             } else {
                 welcome
             }
             Divider()
-            footer(hasItems: !items.isEmpty)
+            if let recent = monitor.prefs.hidden.first, recent.line == undoLine, picking == nil {
+                HStack {
+                    Text("\(recent.title) 실행을 계속 숨깁니다").lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button("되돌리기") { restore(recent.line) }.keyboardShortcut("z")
+                    Button { undoLine = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.plain).accessibilityLabel("안내 닫기")
+                }
+                .font(Style.detail).padding(.horizontal, 12).padding(.top, 8)
+            }
+            footer(hasItems: !model.rows.isEmpty)
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .frame(width: 480, height: 604)
@@ -43,61 +60,69 @@ struct ListView: View {
     // MARK: - 머리
 
     private func headline(_ glance: Glance) -> Glance {
+        if case let .hidden(_, other) = glance, case .busy = headline(other) { return headline(other) }
         if case let .reviewed(_, .some(other)) = glance, case .busy = other { return other }
         return glance
     }
 
+    private func reviewedCount(_ glance: Glance) -> Int? {
+        if case let .hidden(_, other) = glance { return reviewedCount(other) }
+        if case let .reviewed(count, .some(other)) = glance, case .busy = other { return count }
+        return nil
+    }
+
     private var header: some View {
         HStack(spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage).resizable()
-                .frame(width: 42, height: 42).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: Style.tight) {
                 let glance = monitor.glance
                 if case let .busy(failed, running, undeployed, waiting, unsure) = headline(glance) {
-                    let amber = scheme == .light ? Color(red: 0.68, green: 0.32, blue: 0.02) : .orange
                     let counts: [(String, Int, Color)] = [
-                        ("실패", failed, scheme == .light ? Color(red: 0.76, green: 0.13, blue: 0.18) : .red),
-                        ("배포 안 됨", undeployed, amber),
-                        ("승인 대기", waiting, amber), ("도는 중", running, scheme == .light ? Color(red: 0.10, green: 0.33, blue: 0.77) : .cyan),
-                        ("확인 못 한 레포", unsure, .secondary)
+                        ("실패", failed, Style.ink(.failed, scheme)),
+                        ("배포 안 됨", undeployed, Style.ink(.undeployed, scheme)),
+                        ("승인 대기", waiting, Style.ink(.waiting, scheme)),
+                        ("도는 중", running, .primary),
+                        ("확인 못 한 레포", unsure, Style.secondary)
                     ]
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 14) {
                             ForEach(counts.indices, id: \.self) { i in
                                 let (label, count, color) = counts[i]
                                 if count > 0 {
-                                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                                        Text(label).font(.callout.weight(.semibold))
-                                        Text("\(count)").font(.system(size: 21, weight: .bold, design: .rounded))
+                                    HStack(alignment: .firstTextBaseline, spacing: Style.tight) {
+                                        Text(label).font(Style.detail)
+                                        Text("\(count)").font(Style.count).monospacedDigit()
                                             .foregroundColor(color)
                                     }
                                     .fixedSize()
                                 }
                             }
                         }
-                        Text(headline(glance).text).font(.headline).fixedSize(horizontal: false, vertical: true)
+                        Text(headline(glance).text).font(Style.heading).fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityElement(children: .ignore).accessibilityLabel(glance.text)
                     .accessibilityAddTraits(.isHeader)
                 } else {
-                    Text(glance.text).font(.title3.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                    HStack(spacing: Style.gap) {
+                        if glance == .good { StatusGlyph(state: .success) }
+                        Text(glance.text).font(Style.title)
+                            .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                    }
                 }
                 if monitor.prefs.isConfigured {
                     HStack(spacing: 6) {
-                        if case let .reviewed(count, .some(other)) = glance, case .busy = other {
+                        if let count = reviewedCount(glance) {
                             Text("확인함 \(count)").fixedSize().accessibilityHidden(true)
                             Divider().frame(height: 10)
                         }
-                        Text(monitor.prefs.owner).lineLimit(1).truncationMode(.middle)
+                        Text(monitor.prefs.owner).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                         Text("레포 \(monitor.pickedCount)개").fixedSize()
                         if let time = monitor.infoTime {
                             Divider().frame(height: 10)
                             Text(monitor.isLost ? "\(Format.time(time)) 기준" : "\(Format.time(time)) 확인")
-                                .fixedSize().foregroundColor(monitor.isLost ? .primary : .secondary)
+                                .fixedSize().foregroundColor(monitor.isLost ? .primary : Style.secondary)
                         }
                     }
-                    .font(.caption).foregroundColor(.secondary)
+                    .font(Style.caption).foregroundColor(Style.secondary)
                 }
             }
             Spacer(minLength: 0)
@@ -110,7 +135,7 @@ struct ListView: View {
                 .help("설정").accessibilityLabel("설정")
         }
         .buttonStyle(ToolButton())
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        .padding(.horizontal, Style.inset).padding(.vertical, 12)
     }
 
     @ViewBuilder private var notices: some View {
@@ -138,8 +163,46 @@ struct ListView: View {
         }
     }
 
+    private func closeSearch() {
+        query = ""
+        searchFocused = false
+        showSearch = false
+    }
+
+    private func searchBar(_ count: Int) -> some View {
+        HStack(spacing: Style.gap) {
+            Image(systemName: "magnifyingglass").foregroundColor(Style.secondary).accessibilityHidden(true)
+            TextField("레포, 브랜치, 워크플로, 제목, PR 번호", text: $query)
+                .textFieldStyle(.plain).focused($searchFocused)
+                .accessibilityLabel("실행 검색")
+                .onAppear { DispatchQueue.main.async { searchFocused = true } }
+                .onChange(of: query) { _ in selection = nil }
+                .onExitCommand(perform: closeSearch)
+                .onSubmit {
+                    searchFocused = false
+                    selection = keyboardList.rows.first?.id
+                }
+            if filtering {
+                Text("검색 결과 \(count)개").font(Style.caption).monospacedDigit().foregroundColor(Style.secondary).fixedSize()
+            }
+            Button(action: closeSearch) { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.plain).foregroundColor(Style.secondary).accessibilityLabel("검색 닫기")
+        }
+        .padding(.horizontal, 10).frame(height: 30)
+        .background(Style.surface, in: RoundedRectangle(cornerRadius: Style.radius))
+        .overlay(RoundedRectangle(cornerRadius: Style.radius).stroke(searchFocused ? Color.accentColor : .secondary.opacity(0.3)))
+        .padding(.horizontal, Style.inset).padding(.bottom, 10)
+    }
+
     private var filters: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Style.gap) {
+            Button {
+                picking = nil
+                if showSearch { searchFocused = true }
+                showSearch = true
+            } label: { Label("검색", systemImage: "magnifyingglass").fixedSize() }
+            .keyboardShortcut("f").buttonStyle(ToolButton(active: showSearch))
+            .accessibilityLabel("실행 검색").help("실행 검색 (⌘F)")
             filterButton("레포", monitor.prefs.repos, .repos)
             filterButton("브랜치", monitor.prefs.branches, .branches)
             Spacer(minLength: 4)
@@ -148,18 +211,18 @@ struct ListView: View {
             }.toggleStyle(.button).buttonStyle(ToolButton(active: monitor.prefs.mineOnly))
         }
         .controlSize(.small)
-        .padding(.horizontal, 16).padding(.bottom, 10)
+        .padding(.horizontal, Style.gap).padding(.bottom, Style.gap)
     }
 
     private func filterButton(_ title: String, _ picked: Set<String>, _ target: Picking) -> some View {
         let value = picked.isEmpty ? "모두" : picked.count == 1 ? picked.first! : "\(picked.count)개"
         return Button { picking = picking == target ? nil : target } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: Style.tight) {
                 Image(systemName: target == .repos ? "shippingbox" : "arrow.triangle.branch")
                 Text(picked.isEmpty ? title : "\(title) \(value)").lineLimit(1).truncationMode(.middle)
                 Image(systemName: picking == target ? "chevron.up" : "chevron.down").imageScale(.small)
             }
-            .frame(maxWidth: 125, alignment: .leading).fixedSize(horizontal: picked.isEmpty, vertical: true)
+            .frame(maxWidth: 104, alignment: .leading).fixedSize(horizontal: picked.isEmpty, vertical: true)
         }
         .buttonStyle(ToolButton(active: !picked.isEmpty || picking == target))
         .accessibilityLabel("\(title) 거르기, \(value)")
@@ -167,19 +230,31 @@ struct ListView: View {
 
     // MARK: - 목록
 
-    @ViewBuilder private func list(_ items: [Status.Item]) -> some View {
-        if items.isEmpty {
+    @ViewBuilder private func list(_ model: RunList) -> some View {
+        let lost = monitor.isLost
+        if model.rows.isEmpty {
             VStack(spacing: 6) {
                 Spacer()
-                if monitor.isLoading, !monitor.isLost {
+                if filtering {
+                    Image(systemName: "magnifyingglass").font(Style.emptySymbol).foregroundColor(Style.secondary).accessibilityHidden(true)
+                    Text("검색어와 일치하는 실행이 없습니다").font(Style.heading)
+                    if monitor.prefs.hasFilters {
+                        Text("레포, 브랜치, 내 실행 필터가 적용된 목록에서 찾습니다.").font(Style.detail).foregroundColor(Style.secondary)
+                        Button("필터를 풀고 다시 찾기") { monitor.prefs.clearFilters() }
+                    }
+                    Button("검색 지우기") { query = ""; searchFocused = true }
+                } else if monitor.isLoading, !monitor.isLost {
                     ProgressView()
-                    Text("실행을 불러오는 중입니다").foregroundColor(.secondary)
+                    Text("실행을 불러오는 중입니다").foregroundColor(Style.secondary)
                 } else if monitor.isLost {
-                    Image(systemName: "icloud.slash").font(.largeTitle).foregroundColor(.secondary).accessibilityHidden(true)
-                    Text("아직 불러온 실행이 없습니다").font(.headline)
+                    Image(systemName: "icloud.slash").font(Style.emptySymbol).foregroundColor(Style.secondary).accessibilityHidden(true)
+                    Text("아직 불러온 실행이 없습니다").font(Style.heading)
                 } else {
-                    Image(systemName: "tray").font(.largeTitle).foregroundColor(.secondary).accessibilityHidden(true)
-                    Text("최근 \(monitor.prefs.windowDays)일 동안 조건에 맞는 실행이 없습니다").font(.headline)
+                    Image(systemName: "tray").font(Style.emptySymbol).foregroundColor(Style.secondary).accessibilityHidden(true)
+                    Text("최근 \(monitor.prefs.windowDays)일 동안 조건에 맞는 실행이 없습니다").font(Style.heading)
+                    if !monitor.prefs.hidden.isEmpty {
+                        Button("숨긴 실행 보기") { picking = .hidden }
+                    }
                     if monitor.prefs.hasFilters {
                         Button("모든 실행 보기") { monitor.prefs.clearFilters() }
                     }
@@ -188,13 +263,14 @@ struct ListView: View {
             }
             .frame(maxWidth: .infinity)
         } else {
-            let model = RunList(items, expanded: expanded)
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(model.rows) { row in
                             VStack(alignment: .leading, spacing: 0) {
-                                if row.id == model.recentStart {
+                                if filtering {
+                                    if row.id == model.rows.first?.id { sectionTitle("검색 결과") }
+                                } else if row.id == model.recentStart {
                                     sectionTitle("최근 실행")
                                 } else if row.id == model.rows.first?.id {
                                     sectionTitle("먼저 볼 것")
@@ -215,24 +291,26 @@ struct ListView: View {
                                                 StatusGlyph(state: state)
                                                 Text(title).fontWeight(.medium).padding(.leading, 4)
                                                 Spacer()
-                                                Text("\(count)개").font(.callout.weight(.semibold)).monospacedDigit()
-                                                    .padding(.horizontal, 8).padding(.vertical, 3)
-                                                    .background(state.tint.opacity(0.12), in: Capsule())
+                                                Text("\(count)개").font(Style.label).monospacedDigit().foregroundColor(Style.secondary)
                                             }
                                             .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 7).contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
-                                        .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 10))
+                                        .background(Style.hover, in: RoundedRectangle(cornerRadius: Style.radius))
                                         .accessibilityLabel("\(title) \(count)개")
                                         .accessibilityValue(open ? "펼쳐짐" : "접힘")
                                     case let .run(item):
-                                        RunRow(monitor: monitor, item: item, openLink: openLink, selected: selection == row.id) { selection = row.id }
+                                        RunRow(monitor: monitor, item: item,
+                                               isOpen: monitor.expanded.contains(item.id), lost: lost,
+                                               time: timeLabel(item.run), openLink: openLink, selected: selection == row.id,
+                                               hide: { hide(item.run) }, select: { selection = row.id })
+                                            .equatable()
                                     }
                                 }
-                                .background(selection == row.id ? Color.accentColor.opacity(0.16) : .clear)
-                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                                .background(selection == row.id ? Style.selection : .clear)
+                                .clipShape(RoundedRectangle(cornerRadius: Style.radius, style: .continuous))
                             }
-                            .padding(.horizontal, 10).padding(.bottom, 3)
+                            .padding(.horizontal, Style.gap).padding(.bottom, 2)
                             .accessibilityAddTraits(selection == row.id ? .isSelected : [])
                         }
                         if model.omitted > 0 {
@@ -241,12 +319,20 @@ struct ListView: View {
                     }
                     .padding(.vertical, 4)
                 }
-                .background(Color.primary.opacity(0.028))
+                .background(Style.surface)
                 .onChange(of: selection) { if let key = $0 { proxy.scrollTo(key) } }
-                .background(keys)
+                .background { if !searchFocused { keys } }
             }
-            .opacity(monitor.isLost ? 0.75 : 1)
+            .opacity(lost ? 0.75 : 1)
         }
+    }
+
+    private func timeLabel(_ run: Run) -> String {
+        if let state = monitor.watched[run.repo], state.failures > 0 || monitor.isUnsure(state),
+           let time = state.checkedAt {
+            return "\(Format.time(time)) 기준"
+        }
+        return Format.time(run.startedAt)
     }
 
     private func toggle(_ group: RunList.Group) {
@@ -254,11 +340,14 @@ struct ListView: View {
     }
 
     // SwiftUI가 단축키의 클로저를 재사용해도 이동한 줄과 펼친 묶음을 기준으로 찾는다.
-    private var keyboardList: RunList { RunList(monitor.items, expanded: expanded) }
+    private var keyboardList: RunList { RunList(monitor.items, expanded: expanded, query: query) }
 
     // macOS 13에서도 키보드 탐색 설정과 관계없이 목록 안에서 동작한다.
     private var keys: some View {
         HStack {
+            Button("계속 안 보기") {
+                if case let .run(item) = keyboardList.rows.first(where: { $0.id == selection }) { hide(item.run) }
+            }.keyboardShortcut("k", modifiers: [.command, .shift])
             Button("확인함 전환") {
                 let rows = keyboardList.rows
                 guard let index = rows.firstIndex(where: { $0.id == selection }),
@@ -266,7 +355,7 @@ struct ListView: View {
                 monitor.toggleReview(item)
                 // 확인한 줄을 따라가지 않고 그 자리에 올라온 다음 줄을 골라 이어서 확인할 수 있게 한다.
                 let after = keyboardList.rows
-                selection = after[min(index, after.count - 1)].id
+                selection = after.isEmpty ? nil : after[min(index, after.count - 1)].id
             }.keyboardShortcut("k", modifiers: .command)
             Button("다음 실행") { selection = keyboardList.move(from: selection, by: 1) }.keyboardShortcut(.downArrow, modifiers: [])
             Button("이전 실행") { selection = keyboardList.move(from: selection, by: -1) }.keyboardShortcut(.upArrow, modifiers: [])
@@ -292,7 +381,7 @@ struct ListView: View {
     }
 
     private func sectionTitle(_ title: String) -> some View {
-        Text(title).font(.callout.weight(.semibold)).foregroundColor(.secondary)
+        Text(title).font(Style.label).foregroundColor(Style.secondary)
             .padding(.horizontal, 7).padding(.top, 7).padding(.bottom, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityAddTraits(.isHeader)
@@ -301,30 +390,83 @@ struct ListView: View {
     private var welcome: some View {
         VStack(spacing: 12) {
             Spacer()
-            Image(systemName: "link").font(.largeTitle).foregroundColor(.accentColor).accessibilityHidden(true)
-            Text("GitHub Actions 연결").font(.headline)
-            Text("설정에서 GitHub 계정을 확인한 뒤 조직을 고르세요.").foregroundColor(.secondary)
+            Image(systemName: "link").font(Style.emptySymbol).foregroundColor(.accentColor).accessibilityHidden(true)
+            Text("GitHub Actions 연결").font(Style.heading)
+            Text("설정에서 GitHub 계정을 확인한 뒤 조직을 고르세요.").foregroundColor(Style.secondary)
             Button("설정 열기", action: openSettings).keyboardShortcut(.defaultAction)
             Spacer()
         }
         .frame(maxWidth: .infinity)
     }
 
-    private func footer(hasItems: Bool) -> some View {
-        HStack {
+    private func hide(_ run: Run) {
+        let index = keyboardList.rows.firstIndex { $0.id == .run(run.id) }
+        monitor.prefs.hide(run)
+        undoLine = Status.Line(run)
+        let rows = keyboardList.rows
+        selection = index.flatMap { rows.isEmpty ? nil : rows[min($0, rows.count - 1)].id }
+    }
+
+    private func restore(_ line: Status.Line) {
+        monitor.prefs.restore(line)
+        if undoLine == line { undoLine = nil }
+        if monitor.prefs.hidden.isEmpty { picking = nil }
+    }
+
+    private var hiddenList: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("안 보기 \(monitor.prefs.hidden.count)개").font(Style.heading)
+                Spacer()
+                Button("목록으로") { picking = nil }.keyboardShortcut(.cancelAction)
+            }.padding(Style.inset)
+            Text("아래 브랜치와 워크플로는 새로 돌아도 목록과 알림에서 숨깁니다.")
+                .font(Style.detail).foregroundColor(Style.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Style.inset)
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(monitor.prefs.hidden) { entry in
+                        HStack {
+                            VStack(alignment: .leading, spacing: Style.tight) {
+                                Text(entry.title).fontWeight(.medium).textSelection(.enabled)
+                                Text(entry.subtitle).font(Style.detail).foregroundColor(Style.secondary)
+                            }
+                            Spacer()
+                            Button("다시 보기") { restore(entry.line) }
+                                .accessibilityLabel("\(entry.title), \(entry.subtitle) 다시 보기")
+                        }
+                        Divider()
+                    }
+                }.padding(Style.inset)
+            }
+        }
+    }
+
+    @ViewBuilder private func footer(hasItems: Bool) -> some View {
+        if shortcuts && picking == nil && hasItems {
+            VStack(alignment: .leading, spacing: Style.tight) {
+                Text("↑↓ 이동    Space 펼치기 또는 접기    Return 열기")
+                Text("⌘F 검색    ⌘K 확인함    ⇧⌘K 안 보기    ⌘Z 되돌리기")
+            }
+            .font(Style.detail).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Style.inset).padding(.top, Style.gap)
+        }
+        HStack(spacing: Style.inset) {
             if picking == nil && monitor.prefs.isConfigured && hasItems {
-                ForEach([("↑↓", "이동"), ("Space", "펼치기"), ("Return", "열기"), ("⌘K", "확인함")], id: \.0) { key, action in
-                    Text(key).font(.system(size: 10, weight: .medium, design: .rounded))
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 4))
-                    Text(action)
-                }
+                Button { shortcuts.toggle() } label: {
+                    Label(shortcuts ? "단축키 접기" : "단축키", systemImage: "keyboard")
+                }.buttonStyle(.plain)
             }
             Spacer()
-            Button("끝내기") { NSApp.terminate(nil) }.buttonStyle(.borderless)
+            if !monitor.prefs.hidden.isEmpty {
+                Button("안 보기 \(monitor.prefs.hidden.count)") { picking = picking == .hidden ? nil : .hidden }
+                    .buttonStyle(.borderless).fixedSize()
+                    .accessibilityLabel("안 보기 \(monitor.prefs.hidden.count)개 관리")
+            }
+            Button("끝내기") { NSApp.terminate(nil) }.buttonStyle(.plain)
         }
-        .font(.caption).foregroundColor(.secondary)
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .font(Style.caption).foregroundColor(Style.secondary)
+        .padding(.horizontal, Style.inset).padding(.vertical, Style.gap)
     }
 }
 
@@ -374,16 +516,16 @@ struct Notice: View {
     var run: (Action) -> Void = { _ in }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange).accessibilityHidden(true)
+        HStack(alignment: .top, spacing: Style.gap) {
+            StatusGlyph(state: .undeployed)
             Text(text).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if let action { Button(action.label) { run(action) }.controlSize(.small).fixedSize() }
         }
-        .font(.callout)
-        .padding(8)
-        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
-        .padding(.horizontal, 16).padding(.bottom, 10)
+        .font(Style.detail)
+        .padding(Style.gap)
+        .background(Style.hover, in: RoundedRectangle(cornerRadius: Style.radius))
+        .padding(.horizontal, Style.inset).padding(.bottom, 10)
     }
 }
 
@@ -409,7 +551,7 @@ struct PickList: View {
             let matches = names.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if matches.isEmpty { Text("조건에 맞는 항목이 없습니다").foregroundColor(.secondary).padding() }
+                    if matches.isEmpty { Text("조건에 맞는 항목이 없습니다").foregroundColor(Style.secondary).padding() }
                     ForEach(matches, id: \.self) { name in
                         Toggle(name, isOn: Binding(get: { picked.contains(name) },
                                                    set: { if $0 { picked.insert(name) } else { picked.remove(name) } }))
@@ -421,7 +563,7 @@ struct PickList: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             Text("검색 결과 \(matches.count)개, " + (picked.isEmpty ? "모두 봅니다" : "\(picked.count)개만 봅니다"))
-                .font(.caption).foregroundColor(.secondary).padding(6)
+                .font(Style.caption).foregroundColor(Style.secondary).padding(6)
         }
     }
 }

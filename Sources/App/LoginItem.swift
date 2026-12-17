@@ -19,7 +19,7 @@ struct LoginItem: View {
             // 한 번도 등록하지 않은 앱의 상태도 notFound다. 그래서 바꾸려다 실패했을 때만 알린다.
             if failed {
                 Text("로그인 항목을 바꾸지 못했습니다. 앱 위치와 시스템 설정의 로그인 항목을 확인해 주세요.")
-                    .font(.callout)
+                    .font(Style.detail)
             }
         }
         .onAppear { refresh() }

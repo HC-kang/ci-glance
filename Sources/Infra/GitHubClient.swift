@@ -55,8 +55,17 @@ actor GitHubClient {
     func login() async throws -> String { try await page("/user", as: Account.self)!.value.login }
 
     func orgs() async throws -> Page<[String]> {
-        let page = try await page("/user/orgs", query: ["per_page": "100"], as: [Account].self)!
-        return Page(value: page.value.map(\.login), etag: nil, partial: page.partial)
+        var names: [String] = [], seen = Set<String>()
+        var number = 1, partial = false
+        while true {
+            let result = try await page("/user/orgs", query: ["per_page": "100", "page": "\(number)"], as: [Account].self)!
+            let previous = names.count
+            for account in result.value where seen.insert(account.login).inserted { names.append(account.login) }
+            partial = partial || result.partial
+            if result.value.count < 100 || previous == names.count { break }
+            number += 1
+        }
+        return Page(value: names, etag: nil, partial: partial)
     }
 
     /// nil이면 바뀐 것이 없다(304).
@@ -87,9 +96,12 @@ actor GitHubClient {
 
     func usage(now: Date) -> Usage {
         calls.removeAll { now.timeIntervalSince($0.at) >= 3600 }
-        let live = rates.values.filter { $0.reset > now }
-        return Usage(sent: calls.count, counted: calls.filter(\.counted).count,
-                     rate: live.min { $0.remaining * $1.limit < $1.remaining * $0.limit })
+        return Usage(sent: calls.count, counted: calls.lazy.filter(\.counted).count, rate: rate(now: now))
+    }
+
+    // 각 요청 앞에서는 한도만 본다. 지난 한 시간의 요청 수는 화면을 갱신할 때만 센다.
+    func rate(now: Date) -> RateReading? {
+        rates.values.lazy.filter { $0.reset > now }.min { $0.remaining * $1.limit < $1.remaining * $0.limit }
     }
 
     // MARK: - 요청
@@ -116,13 +128,12 @@ actor GitHubClient {
         let (data, response) = try await get(path, query: query, etag: etag)
         if response.statusCode == 304 { return nil }
         let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
         decoder.dateDecodingStrategy = .custom { decoder in
             let text = try decoder.singleValueContainer().decode(String.self)
             guard let date = Self.date(text) else { throw APIError.badData }
             return date
         }
-        guard let value = try? decoder.decode(type, from: data) else { throw APIError.badData }
+        guard let value = autoreleasepool(invoking: { try? decoder.decode(type, from: data) }) else { throw APIError.badData }
         return Page(value: value, etag: response.value(forHTTPHeaderField: "ETag"),
                     partial: response.value(forHTTPHeaderField: "X-GitHub-SSO")?.hasPrefix("partial-results") == true)
     }
@@ -146,13 +157,11 @@ actor GitHubClient {
         return (data, response)
     }
 
-    private static let seconds = ISO8601DateFormatter()
-    private static let fractions: ISO8601DateFormatter = {
-        let format = ISO8601DateFormatter()
-        format.formatOptions.insert(.withFractionalSeconds)
-        return format
-    }()
-    static func date(_ text: String) -> Date? { seconds.date(from: text) ?? fractions.date(from: text) }
+    private static let seconds = Date.ISO8601FormatStyle()
+    private static let fractions = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    static func date(_ text: String) -> Date? {
+        (try? seconds.parse(text)) ?? (try? fractions.parse(text))
+    }
 
     private static func rate(_ response: HTTPURLResponse) -> RateReading? {
         func number(_ name: String) -> Int? { response.value(forHTTPHeaderField: name).flatMap(Int.init) }

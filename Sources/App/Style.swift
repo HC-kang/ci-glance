@@ -1,28 +1,55 @@
 import SwiftUI
 
-extension RunState {
-    var symbol: String {
-        switch self {
-        case .failed: return "xmark.octagon.fill"
-        case .running: return "arrow.triangle.2.circlepath"
-        case .queued: return "clock"
-        case .waiting: return "hand.raised.fill"
-        case .undeployed: return "exclamationmark.triangle.fill"
-        case .deployPending: return "shippingbox"
-        case .success: return "checkmark.circle"
-        case .cancelled: return "slash.circle"
-        case .skipped: return "minus.circle"
+/// 창 안쪽은 16pt, 항목 사이에는 8pt, 한 항목 안에서는 4pt를 둔다.
+/// 상태색은 기호와 수에 쓴다. 선택과 조작은 시스템 강조색으로 구분한다.
+enum Style {
+    static let inset: CGFloat = 16
+    static let gap: CGFloat = 8
+    static let tight: CGFloat = 4
+    static let radius: CGFloat = 7
+    static let emptySymbol = Font.largeTitle
+    static let title = Font.title3.weight(.semibold)
+    static let count = Font.system(size: 15, weight: .semibold)
+    static let heading = Font.headline
+    static let label = Font.callout.weight(.semibold)
+    static let detail = Font.callout
+    static let caption = Font.caption
+    static let code = Font.system(size: 11, design: .monospaced)
+    static let secondary = Color(nsColor: NSColor(name: nil) { appearance in
+        let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return Ink.muted.nsColor(dark: dark)
+    })
+    static let selection = Color.accentColor.opacity(0.14)
+    static let hover = Color.primary.opacity(0.055)
+    static let surface = Color(nsColor: .textBackgroundColor)
+
+    // primer/primitives의 fgColor 값. 선택과 키보드 초점은 macOS 강조색을 유지한다.
+    enum Ink {
+        case danger, attention, success, muted
+
+        func color(_ scheme: ColorScheme) -> Color {
+            Color(nsColor: nsColor(dark: scheme == .dark))
+        }
+
+        func nsColor(dark: Bool) -> NSColor {
+            let rgb: Int
+            switch self {
+            case .danger: rgb = dark ? 0xf85149 : 0xd1242f
+            case .attention: rgb = dark ? 0xd29922 : 0x9a6700
+            case .success: rgb = dark ? 0x3fb950 : 0x1a7f37
+            case .muted: rgb = dark ? 0x9198a1 : 0x59636e
+            }
+            return NSColor(srgbRed: CGFloat(rgb >> 16) / 255,
+                         green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
         }
     }
 
-    var tint: Color {
-        switch self {
-        case .failed: return .red
-        case .running: return .blue
-        case .waiting, .undeployed: return .orange
-        case .deployPending: return .purple
-        case .success: return .green
-        case .queued, .cancelled, .skipped: return .secondary
+    static func ink(_ state: RunState, _ scheme: ColorScheme) -> Color {
+        switch state {
+        case .success: return Ink.success.color(scheme)
+        case .failed: return Ink.danger.color(scheme)
+        case .waiting, .undeployed, .running: return Ink.attention.color(scheme)
+        default: return Ink.muted.color(scheme)
         }
     }
 }
@@ -61,30 +88,46 @@ enum Format {
 
 struct ToolButton: ButtonStyle {
     var active = false
+    @State private var hovering = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.callout.weight(.medium))
+            .font(Style.detail)
             .foregroundColor(active ? .accentColor : .primary)
-            .padding(.horizontal, 9).frame(height: 26)
+            .padding(.horizontal, Style.gap).frame(height: 26)
             .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Style.radius, style: .continuous)
                     .fill((active ? Color.accentColor : Color.primary)
-                        .opacity(configuration.isPressed ? 0.18 : active ? 0.13 : 0.055))
+                        .opacity(configuration.isPressed ? 0.18 : active ? 0.13 : hovering ? 0.055 : 0))
             }
             .contentShape(Rectangle())
+            .onHover { hovering = $0 }
     }
 }
 
 struct StatusGlyph: View {
     let state: RunState
     var current = true
+    @Environment(\.colorScheme) private var scheme
+
+    private var symbol: String {
+        switch state {
+        case .failed: return "xmark.circle"
+        case .undeployed: return "exclamationmark.circle"
+        case .waiting: return "pause.circle"
+        case .running: return "circle.lefthalf.filled"
+        case .queued: return "clock"
+        case .deployPending: return "ellipsis.circle"
+        case .success: return "checkmark.circle"
+        case .cancelled: return "slash.circle"
+        case .skipped: return "minus.circle"
+        }
+    }
+
     var body: some View {
-        let color = current ? state.tint : Color.secondary
-        Image(systemName: state.symbol)
-            .font(.system(size: 14, weight: .medium))
-            .foregroundColor(color)
-            .frame(width: 28, height: 28)
-            .background(color.opacity(0.115), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        Image(systemName: symbol)
+            .font(.system(size: 15, weight: .medium))
+            .foregroundColor(current || state == .success ? Style.ink(state, scheme) : Style.secondary)
+            .frame(width: 20, height: 20)
             .accessibilityHidden(true)
     }
 }

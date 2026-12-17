@@ -64,6 +64,15 @@ func runJSON(_ number: Int, _ conclusion: String?, repo: String = "orchard-api",
 
 func clientTests() async {
     print("GitHub 읽기")
+    FakeGitHub.reset { request in
+        let first = request.url!.query!.contains("page=1&") || request.url!.query!.hasSuffix("page=1")
+        let names = first ? Array(0..<100) : [99, 100]
+        let body = names.map { "{\"login\":\"space-\($0)\"}" }.joined(separator: ",")
+        return .init(headers: first ? ["X-GitHub-SSO": "partial-results"] : [:], body: "[\(body)]")
+    }
+    let organizations = try? await FakeGitHub.client().orgs()
+    equal("조직 100개를 넘어도 중복 없이 모두 불러온다", organizations?.value.count, 101)
+    equal("첫 페이지의 SSO 경고를 보존한다", organizations?.partial, true)
     let client = FakeGitHub.client()
     FakeGitHub.reset { request in
         let path = request.url!.path
@@ -88,6 +97,10 @@ func clientTests() async {
     equal("조건부 요청에는 ETag를 보낸다", FakeGitHub.seen[3].value(forHTTPHeaderField: "If-None-Match"), "W/\"a\"")
     equal("실행을 읽는다", page?.value.map(\.branch), ["develop", "noah:main"])
     let usage = await client.usage(now: Date())
+    let currentRate = await client.rate(now: Date())
+    equal("요청 직전과 화면의 호출 한도가 같다", currentRate, usage.rate)
+    let expiredRate = await client.rate(now: Date(timeIntervalSince1970: 4000000000))
+    equal("한도 초기화 시각부터는 이전 한도를 쓰지 않는다", expiredRate, nil)
     equal("여러 한도 통 중 가장 적게 남은 것을 본다", usage.rate?.remaining, 1200)
 
     FakeGitHub.reset { _ in .init(status: 304) }
@@ -103,6 +116,12 @@ func clientTests() async {
     let text = try? await client.log(owner: "maple-works", repo: "orchard-api", job: job, step: nil)
     equal("로그는 다른 호스트에서 받고, 그 호스트에는 토큰을 보내지 않는다",
           [text] + FakeGitHub.seen.map { $0.value(forHTTPHeaderField: "Authorization") }, ["끝", "Bearer secret-token", nil])
+    FakeGitHub.reset { _ in
+        .init(body: #"{"jobs":[{"id":1,"name":"test","status":"completed","started_at":"2027-01-05T01:00:00Z","completed_at":"2027-01-05T01:00:05.250Z","steps":[{"name":"test","number":1,"started_at":"2027-01-05T01:00:01Z","completed_at":"2027-01-05T01:00:05Z"}]}]}"#)
+    }
+    let timed = try? await client.jobs(owner: "demo", repo: "sample", run: 1).first
+    equal("잡의 소수점 초를 보존한다", timed?.duration, 5.25)
+    equal("단계의 시작과 종료 시각을 읽는다", timed?.steps?.first?.completedAt?.timeIntervalSince(timed?.steps?.first?.startedAt ?? .distantPast), 4)
     check("소수점 초가 있는 시각도 읽는다", GitHubClient.date("2027-01-05T01:00:05.250Z") != nil && GitHubClient.date("2027-01-05T01:00:05Z") != nil)
 
     func failure(_ status: Int, _ headers: [String: String] = [:], _ body: String = "{}") -> APIError? {
@@ -358,5 +377,70 @@ func monitorTests() async {
     runs = [runJSON(342, "failure").replacingOccurrences(of: #""login":"dana""#, with: #""login":"noah""#)]
     await cycle()
     equal("내 실행만 볼 때는 남의 실패를 알리지 않는다", alerts, [])
+    monitor.prefs.mineOnly = false
+    let hidden = monitor.items[0].run
+    monitor.prefs.hide(hidden)
+    runs = [runJSON(343, "failure", at: clock)]
+    await cycle()
+    equal("숨긴 줄기의 새 실패는 알리지 않는다", alerts, [])
+    equal("숨긴 실패만 남으면 성공으로 표시하지 않는다", monitor.glance.badge.mark, .hidden)
+    equal("설정에 숨긴 줄기가 남는다", Prefs.load(defaults).hidden.count, 1)
+    monitor.prefs.restore(Status.Line(hidden))
+    await cycle()
+    equal("복원해도 기존 실패를 알리지 않는다", alerts, [])
+    equal("복원하면 실패 수에 다시 들어간다", monitor.glance.badge.count, 1)
+    runs = [runJSON(344, "failure", at: clock)]
+    await cycle()
+    equal("복원 뒤 새 실패는 알린다", alerts, ["실패: orchard-api"])
+    let expiry = monitor.items[0].run.updatedAt + Double(monitor.prefs.windowDays) * 86_400
+    clock = expiry
+    equal("조회 기간 경계의 실행은 남는다", monitor.items.count, 1)
+    clock += 1
+    equal("응답이 없어도 기간을 지난 실행은 빠진다", monitor.items.count, 0)
+    clock -= 2
+    equal("시계를 되돌리면 실행을 다시 계산한다", monitor.items.count, 1)
     check("저장된 설정에 토큰이 없다", !"\(defaults.dictionaryRepresentation())".contains("secret-token"))
+}
+
+/// 같은 자료로 30분 동안 확인한 시각을 모두 비교한다. 실제 네트워크와 시계는 쓰지 않는다.
+@MainActor
+func cadenceTests() async {
+    let suite = "ci-glance-cadence-tests"
+    let defaults = UserDefaults(suiteName: suite)!
+    defaults.removePersistentDomain(forName: suite)
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var clock = t0
+    var prefs = Prefs(account: "demo", owner: "sample")
+    prefs.deployKeywords = ""
+    prefs.save(defaults)
+    let monitor = Monitor(defaults: defaults, now: { clock }, token: { _ in "demo" }, makeClient: FakeGitHub.client)
+    var sent: [String: [Int]] = [:], notices: [Int] = []
+    monitor.onAlert = { _ in notices.append(Int(clock.timeIntervalSince(t0))) }
+    let active = runJSON(1, nil, repo: "hot", branch: "active", at: t0)
+    let warm = runJSON(2, "success", repo: "warm", at: t0 - 3600)
+    let cold = runJSON(3, "success", repo: "cold", at: t0 - 172800)
+    for second in stride(from: 0, through: 1800, by: 5) {
+        clock = t0 + Double(second)
+        let transition = runJSON(second < 20 ? 4 : second < 40 ? 5 : 6, second == 20 ? "failure" : "success",
+                                 repo: "hot", at: clock)
+        FakeGitHub.reset { request in
+            let path = request.url!.path
+            if path == "/user" { return .init(body: #"{"login":"demo"}"#) }
+            if path.hasSuffix("/repos") {
+                return .init(body: #"[{"name":"hot"},{"name":"warm"},{"name":"cold"},{"name":"idle"}]"#)
+            }
+            let rows = path.contains("/hot/") ? active + "," + transition :
+                path.contains("/warm/") ? warm : path.contains("/cold/") ? cold : ""
+            return .init(body: #"{"workflow_runs":[\#(rows)]}"#)
+        }
+        await monitor.cycle()
+        for request in FakeGitHub.seen {
+            guard let url = request.url, url.path.hasSuffix("/actions/runs") else { continue }
+            sent[url.pathComponents[3], default: []].append(second)
+        }
+    }
+    for (name, interval) in [("hot", 20), ("warm", 120), ("cold", 600), ("idle", 1800)] {
+        equal("\(name) 레포의 30분간 요청 시각과 횟수를 유지한다", sent[name], Array(stride(from: 0, through: 1800, by: interval)))
+    }
+    equal("실패와 회복을 읽은 순환에서 바로 알린다", notices, [20, 40])
 }

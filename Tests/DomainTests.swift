@@ -137,8 +137,12 @@ func alertTests() {
 func scheduleTests() {
     print("요청 간격")
     func tier(pushed: TimeInterval?, _ runs: [Run] = []) -> Schedule.Tier {
-        Schedule.tier(pushedAt: pushed.map { t0 - $0 }, runs: runs, now: t0)
+        Schedule.Activity(runs).tier(pushedAt: pushed.map { t0 - $0 }, now: t0)
     }
+    equal("레포 확인 간격을 초 단위로 유지한다",
+          [Schedule.Tier.hot, .warm, .cold, .idle].map(\.rawValue), [20, 120, 600, 1800])
+    equal("push 후 10분과 하루 경계에서 간격을 바꾼다",
+          [599, 600, 86399, 86400].map { tier(pushed: Double($0)) }, [.hot, .cold, .cold, .idle])
     equal("방금 push된 레포", tier(pushed: 300), .hot)
     equal("도는 실행이 있는 레포", tier(pushed: 5 * 86_400, [makeRun(1, nil, at: t0 - 600)]), .hot)
     equal("오늘 push된 레포", tier(pushed: 7200, [makeRun(1, "success", at: t0 - 7200)]), .warm)
@@ -147,6 +151,14 @@ func scheduleTests() {
     equal("실행이 한 번도 없던 레포", tier(pushed: 5 * 86_400), .idle)
     equal("승인을 기다리는 실행은 자주 보지 않는다", tier(pushed: 5 * 86_400, [makeRun(1, nil, status: "waiting", at: t0 - 600)]), .warm)
     equal("며칠째 멈춘 실행은 자주 보지 않는다", tier(pushed: 5 * 86_400, [makeRun(1, nil, status: "queued", at: t0 - 3 * 86_400)]), .cold)
+
+    var watched = Monitor.Watched(repo: Repo(name: "api"))
+    watched.runs = [makeRun(2, nil, at: t0), makeRun(1, nil, at: t0 - 5000)]
+    equal("같은 실행도 두 시간이 지나면 간격이 바뀐다",
+          [7199, 7200].map { watched.activity.tier(pushedAt: nil, now: t0 + Double($0)) }, [.hot, .warm])
+    watched.runs = []
+    equal("실행을 지우면 이전 활동 시각을 잊는다", watched.activity.tier(pushedAt: nil, now: t0), .idle)
+    equal("실행 응답이 그대로여도 새 push를 반영한다", watched.activity.tier(pushedAt: t0, now: t0), .hot)
 
     func slow(_ remaining: Int, reset: TimeInterval = 600) -> Double? {
         Schedule.slowdown(RateReading(limit: 5000, remaining: remaining, reset: t0 + reset), now: t0)

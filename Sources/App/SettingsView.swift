@@ -2,6 +2,8 @@ import SwiftUI
 import UserNotifications
 
 struct SettingsView: View {
+    private static let icon: NSImage = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
+        .flatMap { NSImage(contentsOf: $0) } ?? NSApp.applicationIconImage ?? NSImage(size: NSSize(width: 48, height: 48))
     @ObservedObject var monitor: Monitor
     var isDemo = false
 
@@ -24,16 +26,16 @@ struct SettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(nsImage: NSApp.applicationIconImage).resizable()
+                Image(nsImage: Self.icon).resizable()
                     .frame(width: 48, height: 48).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("CI Glance").font(.system(size: 19, weight: .bold, design: .rounded))
+                VStack(alignment: .leading, spacing: Style.tight) {
+                    Text("CI Glance").font(Style.title)
                     Text(monitor.prefs.isConfigured ? monitor.glance.text : "계정을 확인하고 조직을 고르세요.")
-                        .font(.callout).foregroundColor(.secondary)
+                        .font(Style.detail).foregroundColor(Style.secondary)
                 }
                 Spacer()
             }
-            .padding(.horizontal, 18).padding(.vertical, 12)
+            .padding(.horizontal, Style.inset).padding(.vertical, 12)
             Picker("설정 구역", selection: $page) {
                 ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
@@ -43,6 +45,7 @@ struct SettingsView: View {
                 case .account:
                     connection
                     organization
+                    advancedFields
                     LoginItem(isDemo: isDemo)
                 case .rules:
                     deploys
@@ -59,53 +62,99 @@ struct SettingsView: View {
             ghPathDraft = monitor.prefs.ghPath
             ownerDraft = monitor.prefs.owner
         }
-        .task(id: "\(monitor.prefs.method) \(monitor.prefs.ghPath)") { await loadAccounts() }
-        .task(id: "\(monitor.prefs.method) \(monitor.prefs.account) \(monitor.prefs.ghPath) \(tokenVersion)") { await loadOwners() }
+        .onChange(of: monitor.prefs.method) { _ in
+            draftAccount = nil
+            ownerDraft = monitor.prefs.owner
+        }
+        .task(id: "\(monitor.prefs.method) \(monitor.prefs.ghPath) \(reload)") { await loadAccounts() }
+        .task(id: "\(monitor.prefs.method) \(selectedAccount) \(monitor.prefs.ghPath) \(tokenVersion) \(reload)") { await loadOwners() }
         .task(id: monitor.prefs.notify) { await checkNotifications() }
     }
 
     // MARK: - 연결
 
-    private var connection: some View {
-        Section("1. GitHub 계정") {
-            Picker("인증", selection: $monitor.prefs.method) {
-                Text("gh CLI 로그인").tag(Prefs.Method.gh)
-                Text("붙여 넣은 토큰").tag(Prefs.Method.pasted)
+    @State private var draftAccount: String?
+    @State private var advanced = false
+    @State private var loadingOwners = false
+    @State private var reload = 0
+
+    private var selectedAccount: String { draftAccount ?? monitor.prefs.account }
+
+    private func choice(_ name: String, symbol: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).frame(width: 20).foregroundColor(selected ? .accentColor : Style.secondary)
+                Text(name).fontWeight(selected ? .semibold : .regular)
+                Spacer()
+                if selected {
+                    Image(systemName: "checkmark.circle.fill").foregroundColor(.accentColor)
+                }
             }
-            switch monitor.prefs.method {
-            case .gh:
-                Picker("계정", selection: Binding(get: { monitor.prefs.account }, set: pickAccount)) {
-                    Text("고르지 않음").tag("")
-                    ForEach(accountChoices, id: \.self) { Text($0).tag($0) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var connection: some View {
+        Section {
+            if monitor.prefs.method == .gh {
+                ForEach(accounts, id: \.self) { name in
+                    choice(name, symbol: "person.circle", selected: name == selectedAccount) { pickAccount(name) }
                 }
-                HStack {
-                    TextField("gh 위치", text: $ghPathDraft, prompt: Text("자동으로 찾기"))
-                        .onSubmit(savePath)
-                    Button("저장", action: savePath).disabled(ghPathDraft == monitor.prefs.ghPath)
-                        .accessibilityLabel("gh 위치 저장")
+                if let accountNote { note(accountNote) }
+                else if accounts.isEmpty { ProgressView().controlSize(.small).accessibilityLabel("계정 불러오는 중") }
+                else if !selectedAccount.isEmpty && !accounts.contains(selectedAccount) {
+                    note("저장한 계정이 gh 목록에 없습니다. 다른 계정을 선택하세요.")
                 }
-                note(accountNote ?? "gh의 활성 계정은 바꾸지 않습니다. 토큰은 메모리에만 둡니다.")
-            case .pasted:
-                SecureField("토큰", text: $tokenDraft, prompt: Text("github_pat_…"))
-                HStack {
-                    Button("키체인에 저장", action: saveToken).disabled(!GH.isToken(trimmedToken))
-                    Button("저장한 토큰 지우기") {
-                        guard !isDemo else { return }
-                        Keychain.delete()
-                        tokenNote = "토큰을 지웠습니다."
-                        tokenVersion += 1
-                        monitor.reconnect()
+            } else {
+                note("키체인에 저장한 토큰을 사용합니다.")
+            }
+        } header: {
+            HStack {
+                Text("1. GitHub 계정")
+                Spacer()
+                Button("다시 불러오기") { reload += 1 }.buttonStyle(.borderless).font(Style.detail)
+            }
+        }
+    }
+
+    private var advancedFields: some View {
+        Section {
+            DisclosureGroup("고급 설정", isExpanded: $advanced) {
+                Picker("인증", selection: $monitor.prefs.method) {
+                    Text("gh CLI 로그인").tag(Prefs.Method.gh)
+                    Text("붙여 넣은 토큰").tag(Prefs.Method.pasted)
+                }.pickerStyle(.segmented)
+                if monitor.prefs.method == .gh {
+                    HStack {
+                        TextField("gh 위치", text: $ghPathDraft, prompt: Text("자동으로 찾기")).onSubmit(savePath)
+                        Button("저장", action: savePath).disabled(ghPathDraft == monitor.prefs.ghPath)
+                            .accessibilityLabel("gh 위치 저장")
                     }
+                    note("gh의 활성 계정은 바꾸지 않습니다. 토큰은 메모리에만 둡니다.")
+                } else {
+                    SecureField("토큰", text: $tokenDraft, prompt: Text("github_pat_…"))
+                    HStack {
+                        Button("키체인에 저장", action: saveToken).disabled(!GH.isToken(trimmedToken))
+                        Button("저장한 토큰 지우기") {
+                            guard !isDemo else { return }
+                            Keychain.delete()
+                            tokenNote = "토큰을 지웠습니다."
+                            tokenVersion += 1
+                            monitor.reconnect()
+                        }
+                    }.disabled(isDemo)
+                    note(tokenNote ?? "필요한 권한은 Actions 읽기와 Metadata 읽기입니다.")
                 }
-                .disabled(isDemo)
-                note(tokenNote ?? "필요한 권한은 Actions 읽기와 Metadata 읽기입니다. 토큰은 macOS 키체인에만 둡니다.")
             }
         }
     }
 
     private var organization: some View {
         Section("2. 지켜볼 조직") {
-            if monitor.prefs.method == .gh && monitor.prefs.account.isEmpty {
+            if monitor.prefs.method == .gh && selectedAccount.isEmpty {
                 note("먼저 위에서 계정을 고르세요.")
             } else {
                 organizationFields
@@ -114,17 +163,19 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var organizationFields: some View {
-        if !owners.isEmpty {
-            Picker("조직", selection: Binding(get: { monitor.prefs.owner }, set: pickOwner)) {
-                Text("고르지 않음").tag("")
-                ForEach(ownerChoices, id: \.self) { Text($0 == owners.first ? "\($0) (내 계정)" : $0).tag($0) }
-            }
+        if draftAccount != nil { note("조직을 고르면 계정과 조직이 함께 바뀝니다.") }
+        if loadingOwners { ProgressView().controlSize(.small).accessibilityLabel("조직 불러오는 중") }
+        ForEach(ownerChoices, id: \.self) { name in
+            let personal = name == owners.first
+            choice(personal ? "\(name) (내 계정)" : name,
+                   symbol: personal ? "person" : "building.2",
+                   selected: draftAccount == nil && name == monitor.prefs.owner) { pickOwner(name) }
         }
         HStack {
             TextField("직접 쓰기", text: $ownerDraft, prompt: Text("조직 이름"))
                 .onSubmit(saveOwner)
             Button("저장", action: saveOwner)
-                .disabled(!Prefs.isOwner(ownerDraft) || ownerDraft == monitor.prefs.owner)
+                .disabled(!Prefs.isOwner(ownerDraft) || (draftAccount == nil && ownerDraft == monitor.prefs.owner))
                 .accessibilityLabel("조직 이름 저장")
         }
         if !ownerDraft.isEmpty && !Prefs.isOwner(ownerDraft) {
@@ -142,26 +193,23 @@ struct SettingsView: View {
         if Prefs.isOwner(ownerDraft) { pickOwner(ownerDraft) }
     }
 
-    private var accountChoices: [String] { Set(accounts + [monitor.prefs.account]).filter { !$0.isEmpty }.sorted() }
     private var ownerChoices: [String] {
-        owners.contains(monitor.prefs.owner) || monitor.prefs.owner.isEmpty ? owners : owners + [monitor.prefs.owner]
+        let owner = monitor.prefs.owner
+        return draftAccount != nil || owners.contains(owner) || owner.isEmpty ? owners : owners + [owner]
     }
 
     private func pickAccount(_ name: String) {
-        var prefs = monitor.prefs
-        prefs.account = name
-        monitor.prefs = prefs
+        guard name != selectedAccount else { return }
+        owners = []
+        ownerNote = nil
+        draftAccount = name == monitor.prefs.account ? nil : name
+        ownerDraft = draftAccount == nil ? monitor.prefs.owner : ""
     }
 
     private func pickOwner(_ name: String) {
         ownerDraft = name
-        guard name != monitor.prefs.owner else { return }
-        var prefs = monitor.prefs
-        prefs.owner = name
-        // 다른 조직의 레포와 브랜치로 거르면 아무것도 보이지 않는다.
-        prefs.repos = []
-        prefs.branches = []
-        monitor.prefs = prefs
+        monitor.prefs = monitor.prefs.connecting(account: selectedAccount, owner: name)
+        draftAccount = nil
     }
 
     private var trimmedToken: String { tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -182,10 +230,11 @@ struct SettingsView: View {
     private func loadAccounts() async {
         guard monitor.prefs.method == .gh else { return }
         do {
-            let found = isDemo ? [Demo.login] : try await GH.accounts(path: monitor.prefs.ghPath)
+            let examples = monitor.prefs.account.isEmpty ? [Demo.login] : [Demo.login, "demo-build"]
+            let found = isDemo ? examples : try await GH.accounts(path: monitor.prefs.ghPath)
             guard !Task.isCancelled else { return }
             accounts = found
-            if let account = monitor.prefs.suggestedAccount(found) { pickAccount(account) }
+            if draftAccount == nil, let account = monitor.prefs.suggestedAccount(found) { monitor.prefs.account = account }
             accountNote = nil
         } catch {
             guard !Task.isCancelled else { return }
@@ -197,10 +246,17 @@ struct SettingsView: View {
     private func loadOwners() async {
         owners = []
         ownerNote = nil
-        guard !isDemo else { owners = [Demo.login, "demo-space"]; return }
-        let prefs = monitor.prefs
+        var prefs = monitor.prefs
+        prefs.account = selectedAccount
+        loadingOwners = false
         guard prefs.method == .pasted || !prefs.account.isEmpty else { owners = []; return }
         do {
+            if isDemo {
+                owners = prefs.account == "demo-build" ? ["demo-build", "demo-lab"] : [Demo.login, "demo-space"]
+                return
+            }
+            loadingOwners = true
+            defer { if !Task.isCancelled { loadingOwners = false } }
             let found = try await monitor.owners(prefs)
             guard !Task.isCancelled else { return }
             owners = found.names
@@ -278,7 +334,7 @@ struct SettingsView: View {
             LabeledContent("지난 1시간에 보낸 요청", value: "\(monitor.usage.sent)번")
             LabeledContent("그중 한도를 쓴 요청", value: "\(monitor.usage.counted)번")
             if let rate = monitor.usage.rate {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Style.gap) {
                     LabeledContent("남은 한도", value: "\(rate.limit)번 중 \(rate.remaining)번")
                     ProgressView(value: Double(rate.remaining), total: Double(max(1, rate.limit)))
                         .accessibilityLabel("남은 호출 한도")
@@ -290,6 +346,6 @@ struct SettingsView: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(Style.detail).foregroundColor(Style.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }

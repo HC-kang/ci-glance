@@ -5,22 +5,18 @@ import SwiftUI
 import UserNotifications
 
 @main
-struct CIGlanceApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-
-    var body: some Scene {
-        // 창은 AppDelegate가 연다. 이 장면은 붙여 넣기 같은 편집 단축키가 든 기본 메뉴를 위해 둔다.
-        Settings { EmptyView() }
-            .commands {
-                CommandGroup(replacing: .appSettings) {
-                    Button("설정") { delegate.openSettings() }.keyboardShortcut(",")
-                }
-            }
+@MainActor
+enum CIGlanceApp {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
     }
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotificationCenterDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     private let demo = ProcessInfo.processInfo.environment["CIGLANCE_DEMO"]
     private lazy var monitor = Monitor(demo: demo != nil)
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -35,13 +31,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        installCommands()
         if let demo { monitor.show(Demo(demo)) }
 
         item.button?.target = self
         item.button?.action = #selector(togglePopover)
         popover.behavior = .transient
         popover.delegate = self
-        popover.contentViewController = NSHostingController(rootView: list)
 
         // 실행을 읽고 배포 잡을 읽는 사이에 그림이 깜박이지 않게 잠깐 모은다.
         monitor.objectWillChange.debounce(for: .milliseconds(500), scheduler: RunLoop.main).sink { [weak self] in self?.drawIcon() }.store(in: &subscriptions)
@@ -58,6 +54,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
             monitor.start()
         }
         openPreviewIfAsked()
+    }
+
+    // 목록이나 설정을 열기 전에는 SwiftUI 장면을 만들지 않는다.
+    private func installCommands() {
+        let menu = NSMenu()
+        let app = NSMenu()
+        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = app
+        app.addItem(withTitle: "설정…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        app.addItem(withTitle: "CI Glance 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let file = NSMenu(title: "파일")
+        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = file
+        file.addItem(withTitle: "창 닫기", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let edit = NSMenu(title: "편집")
+        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = edit
+        for (name, action, key) in [("실행 취소", "undo:", "z"), ("다시 실행", "redo:", "Z"),
+                                    ("오려두기", "cut:", "x"), ("복사", "copy:", "c"),
+                                    ("붙여넣기", "paste:", "v"), ("모두 선택", "selectAll:", "a")] {
+            edit.addItem(withTitle: name, action: Selector(action), keyEquivalent: key)
+        }
+        NSApp.mainMenu = menu
     }
 
     private var list: ListView {
@@ -86,23 +102,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         guard let button = item.button else { return }
         if popover.isShown { return popover.performClose(nil) }
         monitor.isListVisible = true
+        popover.contentViewController = NSHostingController(rootView: AnyView(list))
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }
 
-    func popoverDidClose(_ notification: Notification) { monitor.isListVisible = hasListPreview }
+    func popoverDidClose(_ notification: Notification) {
+        guard !popover.isShown else { return }
+        // 닫힌 화면이 다음 확인 때마다 목록을 다시 그리지 않게 한다.
+        clearContent(popover.contentViewController)
+        popover.contentViewController = nil
+        monitor.isListVisible = hasListPreview
+    }
 
-    func openSettings() {
+    // AppKit이 창을 보관해도 닫은 목록의 관찰자와 행은 남기지 않는다.
+    private func clearContent(_ controller: NSViewController?) {
+        guard let host = controller as? NSHostingController<AnyView> else { return }
+        host.rootView = AnyView(EmptyView())
+        host.view.layoutSubtreeIfNeeded()
+        // 창과 뷰를 놓은 다음에만 사용하지 않는 할당 페이지를 반환한다.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, !self.monitor.isListVisible, self.settings == nil else { return }
+            malloc_zone_pressure_relief(nil, 0)
+        }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        clearContent(window.contentViewController)
+        window.contentViewController = nil
+        if window === settings { settings = nil }
+        if hasListPreview && window === previews.first {
+            hasListPreview = false
+            monitor.isListVisible = popover.isShown
+        }
+        previews.removeAll { $0 === window }
+    }
+
+    @objc func openSettings() {
         popover.performClose(nil)
         let window = settings ?? makeWindow("CI Glance 설정", SettingsView(monitor: monitor, isDemo: demo != nil))
         settings = window
         window.center()
+        if demo != nil && hasListPreview {
+            window.orderBack(nil)
+            return
+        }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
 
     private func makeWindow(_ title: String, _ view: some View) -> NSWindow {
-        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        let window = NSWindow(contentViewController: NSHostingController(rootView: AnyView(view)))
+        window.delegate = self
         window.title = title
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false

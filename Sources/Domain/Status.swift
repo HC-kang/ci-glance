@@ -67,7 +67,7 @@ enum Status {
 
     /// 같은 줄기의 실행끼리는 가장 새것이 지금 상태다.
     /// PR 실행도 `branch`가 PR을 낸 브랜치라서, 나누지 않으면 PR의 성공이 push의 실패를 덮는다.
-    struct Line: Hashable {
+    struct Line: Hashable, Codable {
         var repo: String
         var workflowID: Int
         var branch: String
@@ -155,6 +155,7 @@ struct RunFilter: Equatable {
 enum Glance: Equatable {
     case setup, lost, loading, quiet, good
     indirect case reviewed(Int, alongside: Glance?)
+    indirect case hidden(Int, alongside: Glance)
     case busy(failed: Int, running: Int, undeployed: Int, waiting: Int, unsure: Int = 0)
     /// 나쁜 결과는 없지만, 확인하지 못한 것이 있어 모두 성공이라고 할 수 없다.
     case unsure(repos: Int, deploys: Int)
@@ -179,13 +180,20 @@ enum Glance: Equatable {
         }
     }
 
+    // 숨긴 줄기는 레포가 더 이상 보이지 않아도 직접 복원하기 전까지 남는다.
+    func withHidden(_ count: Int) -> Glance {
+        count > 0 ? .hidden(count, alongside: self) : self
+    }
+
     enum Mark: Hashable {
-        case setup, lost, loading, quiet, good, unsure, failed, undeployed, waiting, running, reviewed
+        case setup, lost, loading, quiet, good, unsure, failed, undeployed, waiting, running, reviewed, hidden
     }
 
     /// 메뉴 막대에는 가장 먼저 볼 상태의 수만 쓴다. 나머지는 툴팁과 목록에 보인다.
     var badge: (mark: Mark, count: Int?) {
         switch self {
+        case let .hidden(count, other):
+            return other == .good || other == .quiet ? (.hidden, count) : other.badge
         case let .reviewed(count, other): return other?.badge ?? (.reviewed, count)
         case .setup: return (.setup, nil)
         case .lost: return (.lost, nil)
@@ -205,6 +213,9 @@ enum Glance: Equatable {
 
     var text: String {
         switch self {
+        case let .hidden(count, other):
+            let label = other == .good ? "표시한 실행은 성공했습니다" : other == .quiet ? "표시할 실행이 없습니다" : other.text
+            return label + ", 안 보기 \(count)"
         case let .reviewed(count, other):
             return (other?.text ?? "새로 볼 것이 없습니다") + ", 확인함 \(count)"
         case .setup: return "연결할 계정과 조직을 고르지 않았습니다"
