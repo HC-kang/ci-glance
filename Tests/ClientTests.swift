@@ -382,5 +382,12 @@ func monitorTests() async {
     runs = [runJSON(344, "failure", at: clock)]
     await cycle()
     equal("복원 뒤 새 실패는 알린다", alerts, ["실패: orchard-api"])
+    let expiry = monitor.items[0].run.updatedAt + Double(monitor.prefs.windowDays) * 86_400
+    clock = expiry
+    equal("조회 기간 경계의 실행은 남는다", monitor.items.count, 1)
+    clock += 1
+    equal("응답이 없어도 기간을 지난 실행은 빠진다", monitor.items.count, 0)
+    clock -= 2
+    equal("시계를 되돌리면 실행을 다시 계산한다", monitor.items.count, 1)
     check("저장된 설정에 토큰이 없다", !"\(defaults.dictionaryRepresentation())".contains("secret-token"))
 }

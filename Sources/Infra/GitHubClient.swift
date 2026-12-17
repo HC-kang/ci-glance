@@ -131,7 +131,7 @@ actor GitHubClient {
             guard let date = Self.date(text) else { throw APIError.badData }
             return date
         }
-        guard let value = try? decoder.decode(type, from: data) else { throw APIError.badData }
+        guard let value = autoreleasepool(invoking: { try? decoder.decode(type, from: data) }) else { throw APIError.badData }
         return Page(value: value, etag: response.value(forHTTPHeaderField: "ETag"),
                     partial: response.value(forHTTPHeaderField: "X-GitHub-SSO")?.hasPrefix("partial-results") == true)
     }

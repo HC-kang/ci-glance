@@ -63,6 +63,13 @@ final class Monitor: ObservableObject {
     private var loop: Task<Void, Never>?
     private var generation = 0
     private var memory = AlertMemory()
+    private var itemCache: (made: Date, expires: Date, items: [Status.Item])?
+    private var needsJobCleanup = false
+    private func runsChanged() {
+        itemCache = nil
+        needsJobCleanup = true
+    }
+
     private var deployJobs: [RunKey: [Job]] = [:]
     private var deployFailures: [RunKey: Date] = [:]
     private var listTags: [Int: String] = [:]
@@ -108,14 +115,21 @@ final class Monitor: ObservableObject {
 
     /// 지켜보는 레포의 실행. 거르기는 상태를 정한 뒤에 한다. 먼저 거르면 남이 고친 브랜치가 실패로 남는다.
     var items: [Status.Item] {
+        let date = now()
+        if let cache = itemCache, cache.made <= date, date <= cache.expires { return cache.items }
+        let window = Double(prefs.windowDays) * 86_400
         let filter = RunFilter(branches: prefs.branches, mineOnly: prefs.mineOnly, login: login,
-                               since: now().addingTimeInterval(-Double(prefs.windowDays) * 86_400))
+                               since: date.addingTimeInterval(-window))
         let runs = watched.values.filter(isPicked).flatMap(\.runs)
         var jobs: [Int: [Job]] = [:]
         for run in runs { jobs[run.id] = deployJobs[RunKey(run)] }
         let hidden = prefs.hiddenKeys
-        return Status.items(runs, jobs: jobs, rule: prefs.deployRule, reviews: prefs.reviews)
+        let result = Status.items(runs, jobs: jobs, rule: prefs.deployRule, reviews: prefs.reviews)
             .filter { filter.accepts($0.run) && (hidden.isEmpty || !hidden.contains(Status.Line($0.run))) }
+        // 서버가 304를 돌려줘도 기간을 벗어난 실행은 다음 조회에서 빠져야 한다.
+        let first = result.lazy.filter { $0.run.isCompleted }.map { $0.run.updatedAt }.min()
+        itemCache = (date, first?.addingTimeInterval(window) ?? .distantFuture, result)
+        return result
     }
 
     /// 확인한 실행도 남겨서 지난 실행의 잡을 읽는 범위가 바뀌지 않게 한다.
@@ -208,6 +222,7 @@ final class Monitor: ObservableObject {
         generation += 1
         loop?.cancel()
         client = nil
+        runsChanged()
         watched = [:]; details = [:]; logs = [:]; expanded = []
         deployJobs = [:]; deployFailures = [:]; listTags = [:]; listPages = [:]
         memory = AlertMemory()
@@ -220,6 +235,8 @@ final class Monitor: ObservableObject {
     func reconnect() { reset(); start() }
 
     private func prefsChanged(from old: Prefs) {
+        itemCache = nil
+        if old.repos != prefs.repos { needsJobCleanup = true }
         guard !isDemo else { return }
         prefs.save(defaults)
         if (old.method, old.account, old.ghPath, old.owner) != (prefs.method, prefs.account, prefs.ghPath, prefs.owner) {
@@ -236,9 +253,12 @@ final class Monitor: ObservableObject {
     func cycle() async {
         pruneReviews()
         let generation = generation
-        guard prefs.isConfigured, now() >= waitUntil else { isChecking = false; return }
+        guard prefs.isConfigured, now() >= waitUntil else {
+            if isChecking { isChecking = false }
+            return
+        }
         // 취소된 순환은 새 순환이 켠 표시를 끄면 안 된다.
-        defer { if !Task.isCancelled, generation == self.generation { isChecking = false } }
+        defer { if isChecking, !Task.isCancelled, generation == self.generation { isChecking = false } }
         do {
             let client = try await connected()
             try await refreshList(client)
@@ -267,6 +287,7 @@ final class Monitor: ObservableObject {
         let name = try await fresh.login()
         try stillCurrent(generation)
         client = fresh
+        itemCache = nil
         login = name
         contact()
         return fresh
@@ -353,6 +374,7 @@ final class Monitor: ObservableObject {
         let repos = listPages.values.flatMap { $0 }.filter { $0.archived != true && $0.disabled != true }
         let names = Set(repos.map(\.name))
         for name in watched.keys where !names.contains(name) {
+            runsChanged()
             watched[name] = nil
             memory.forget(repo: name)
         }
@@ -415,6 +437,7 @@ final class Monitor: ObservableObject {
             state.failures = 0
             state.denials = 0
             if let page {
+                runsChanged()
                 state.runs = page.value
                 state.etag = page.etag
             }
@@ -429,6 +452,7 @@ final class Monitor: ObservableObject {
                 contact()
                 state.denials += 1
                 if state.denied {
+                    runsChanged()
                     state.runs = []
                     state.etag = nil
                 }
@@ -457,9 +481,13 @@ final class Monitor: ObservableObject {
     private func refreshDeploys(_ client: GitHubClient) async throws {
         let generation = generation
         let owner = prefs.owner
-        let live = Set(watched.values.flatMap(\.runs).map(RunKey.init))
-        deployJobs = deployJobs.filter { live.contains($0.key) }
-        deployFailures = deployFailures.filter { live.contains($0.key) }
+        if needsJobCleanup {
+            needsJobCleanup = false
+            let live = Set(watched.values.lazy.flatMap(\.runs).map(RunKey.init))
+            deployJobs = deployJobs.filter { live.contains($0.key) }
+            deployFailures = deployFailures.filter { live.contains($0.key) }
+            details = details.filter { live.contains($0.key) }
+        }
         // 아이콘이 세는 지금 상태의 실행은 모두 읽는다. 지난 실행은 목록에 보일 때만 읽는다.
         // 한 순환에 30개만 읽어 실행 확인과 알림이 밀리지 않게 한다. 남은 것은 다음 순환에 읽는다.
         let history = try await slowdown(client) <= 2 && isListVisible
@@ -484,6 +512,7 @@ final class Monitor: ObservableObject {
                     switch result {
                     case let .success(jobs):
                         contact()
+                        itemCache = nil
                         deployJobs[RunKey(run)] = jobs
                         deployFailures[RunKey(run)] = nil
                     case .failure(APIError.denied), .failure(APIError.server), .failure(APIError.badData):
@@ -524,10 +553,11 @@ final class Monitor: ObservableObject {
 
     private var detailsTriedAt = Date.distantPast
     private func refreshDetails(_ client: GitHubClient) async {
-        guard isListVisible else { return }
+        guard isListVisible, !expanded.isEmpty else { return }
         let due = now().timeIntervalSince(detailsTriedAt) >= 15
         if due { detailsTriedAt = now() }
-        for run in watched.values.flatMap(\.runs) where expanded.contains(run.id) {
+        let hidden = prefs.hiddenKeys
+        for run in watched.values.lazy.flatMap(\.runs) where expanded.contains(run.id) && !hidden.contains(Status.Line(run)) {
             switch details[RunKey(run)] {
             case nil:
                 // 펼쳐 둔 사이에 다시 돌린 실행이다.
@@ -572,6 +602,7 @@ final class Monitor: ObservableObject {
     // MARK: - 지어낸 자료
 
     func show(_ demo: Demo) {
+        runsChanged()
         watched = demo.watched
         for run in demo.watched.values.flatMap(\.runs) {
             deployJobs[RunKey(run)] = demo.jobs[run.id]

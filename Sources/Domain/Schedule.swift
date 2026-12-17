@@ -20,7 +20,7 @@ enum Schedule {
             !$0.isCompleted && $0.status != "waiting" && now.timeIntervalSince($0.startedAt) < 2 * 3600
         }
         if active || pushed < 600 { return .hot }
-        guard let last = runs.map(\.updatedAt).max() else { return pushed < 86_400 ? .cold : .idle }
+        guard let last = runs.lazy.map(\.updatedAt).max() else { return pushed < 86_400 ? .cold : .idle }
         return min(pushed, now.timeIntervalSince(last)) < 86_400 ? .warm : .cold
     }
 

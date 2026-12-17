@@ -20,7 +20,7 @@ struct CIGlanceApp: App {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotificationCenterDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     private let demo = ProcessInfo.processInfo.environment["CIGLANCE_DEMO"]
     private lazy var monitor = Monitor(demo: demo != nil)
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -41,7 +41,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         item.button?.action = #selector(togglePopover)
         popover.behavior = .transient
         popover.delegate = self
-        popover.contentViewController = NSHostingController(rootView: list)
 
         // 실행을 읽고 배포 잡을 읽는 사이에 그림이 깜박이지 않게 잠깐 모은다.
         monitor.objectWillChange.debounce(for: .milliseconds(500), scheduler: RunLoop.main).sink { [weak self] in self?.drawIcon() }.store(in: &subscriptions)
@@ -86,11 +85,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         guard let button = item.button else { return }
         if popover.isShown { return popover.performClose(nil) }
         monitor.isListVisible = true
+        popover.contentViewController = NSHostingController(rootView: list)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }
 
-    func popoverDidClose(_ notification: Notification) { monitor.isListVisible = hasListPreview }
+    func popoverDidClose(_ notification: Notification) {
+        guard !popover.isShown else { return }
+        // 닫힌 화면이 다음 확인 때마다 목록을 다시 그리지 않게 한다.
+        popover.contentViewController = nil
+        monitor.isListVisible = hasListPreview
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        if window === settings { settings = nil }
+        if hasListPreview && window === previews.first {
+            hasListPreview = false
+            monitor.isListVisible = popover.isShown
+        }
+        previews.removeAll { $0 === window }
+    }
 
     func openSettings() {
         popover.performClose(nil)
@@ -103,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
 
     private func makeWindow(_ title: String, _ view: some View) -> NSWindow {
         let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.delegate = self
         window.title = title
         window.styleMask = [.titled, .closable]
         window.isReleasedWhenClosed = false
