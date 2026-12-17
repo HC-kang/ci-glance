@@ -115,6 +115,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // 닫힌 화면이 다음 확인 때마다 목록을 다시 그리지 않게 한다.
         clearContent(popover.contentViewController)
         popover.contentViewController = nil
+        monitor.historyLimit = RunList.historyLimit
         monitor.isListVisible = hasListPreview
     }
 

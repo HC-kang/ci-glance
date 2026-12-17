@@ -26,6 +26,13 @@ func runListTests() {
         return nil
     }, [17, 14])
     equal("지난 실행 생략 수", folded.omitted, items.count - 19 - 100)
+    equal("더 보면 남은 실행이 모두 나온다", RunList(items, expanded: [], limit: 200).omitted, 0)
+    equal("확인한 것이 없으면 비어 있다", monitor.reviewedItems.count, 0)
+    for item in items.filter(\.canReview) { monitor.toggleReview(item) }
+    equal("확인한 실행을 모아 본다", monitor.reviewedItems.map(\.state), [.failed, .undeployed])
+    equal("확인함으로 검색한다", RunList(monitor.items, expanded: [], query: "확인함").rows.count, 2)
+    for item in monitor.reviewedItems { monitor.toggleReview(item) }
+    equal("모두 되돌린다", monitor.items, items)
     let all = RunList(items, expanded: [.active, .pending])
     equal("펼치면 이전과 같은 실행을 보인다", Set(all.rows.map(\.id).filter {
         if case .run = $0 { return true }

@@ -15,11 +15,11 @@ struct ListView: View {
     private var filtering: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     @State private var undoLine: Status.Line?
-    enum Picking { case repos, branches, hidden }
+    enum Picking { case repos, branches, hidden, reviewed }
 
     var body: some View {
         let items = monitor.items
-        let model = RunList(items, expanded: expanded, query: query)
+        let model = RunList(items, expanded: expanded, query: query, limit: monitor.historyLimit)
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 header
@@ -35,6 +35,7 @@ struct ListView: View {
                 case .repos: PickList(title: "레포", names: monitor.repoNames, picked: $monitor.prefs.repos) { picking = nil }
                 case .branches: PickList(title: "브랜치", names: monitor.branchNames, picked: $monitor.prefs.branches) { picking = nil }
                 case .hidden: hiddenList
+                case .reviewed: reviewedList
                 case nil: list(model)
                 }
             } else {
@@ -314,7 +315,9 @@ struct ListView: View {
                             .accessibilityAddTraits(selection == row.id ? .isSelected : [])
                         }
                         if model.omitted > 0 {
-                            sectionTitle("확인한 실행 외에 최근 \(RunList.historyLimit)개를 표시했습니다. \(model.omitted)개는 생략했습니다.")
+                            // 끝에 닿으면 이어서 보인다. 늘린 뒤에도 끝이 보이면 다시 늘리도록 id를 바꾼다.
+                            Color.clear.frame(height: 1).id(model.omitted)
+                                .onAppear { monitor.historyLimit += RunList.historyLimit }
                         }
                     }
                     .padding(.vertical, 4)
@@ -340,7 +343,7 @@ struct ListView: View {
     }
 
     // SwiftUI가 단축키의 클로저를 재사용해도 이동한 줄과 펼친 묶음을 기준으로 찾는다.
-    private var keyboardList: RunList { RunList(monitor.items, expanded: expanded, query: query) }
+    private var keyboardList: RunList { RunList(monitor.items, expanded: expanded, query: query, limit: monitor.historyLimit) }
 
     // macOS 13에서도 키보드 탐색 설정과 관계없이 목록 안에서 동작한다.
     private var keys: some View {
@@ -442,6 +445,48 @@ struct ListView: View {
         }
     }
 
+    private func unreview(_ items: [Status.Item]) {
+        items.forEach(monitor.toggleReview)
+        if monitor.reviewedItems.isEmpty { picking = nil }
+    }
+
+    private var reviewedList: some View {
+        let items = monitor.reviewedItems
+        return VStack(spacing: 0) {
+            HStack {
+                Text("확인함 \(items.count)개").font(Style.heading)
+                Spacer()
+                if items.count > 1 { Button("모두 되돌리기") { unreview(items) } }
+                Button("목록으로") { picking = nil }.keyboardShortcut(.cancelAction)
+            }.padding(Style.inset)
+            Text("같은 브랜치가 다시 실패하면 「먼저 볼 것」에 새로 나옵니다.")
+                .font(Style.detail).foregroundColor(Style.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Style.inset)
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(items) { item in
+                        let run = item.run
+                        HStack(spacing: Style.gap) {
+                            StatusGlyph(state: item.state)
+                            Button { run.url.map(openLink) } label: {
+                                VStack(alignment: .leading, spacing: Style.tight) {
+                                    Text("\(run.repo) / \(run.branch)").fontWeight(.medium)
+                                    Text("\(run.workflow): \(run.shortTitle)").font(Style.detail).foregroundColor(Style.secondary).lineLimit(2)
+                                    Text("\(item.state.label), \(Format.time(run.startedAt))").font(Style.caption).foregroundColor(Style.secondary)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain).help("\(run.title)\nGitHub에서 실행 열기")
+                            Button("되돌리기") { unreview([item]) }
+                                .accessibilityLabel("\(run.repo), \(run.branch), 확인함 되돌리기")
+                        }
+                        Divider()
+                    }
+                }.padding(Style.inset)
+            }
+        }
+    }
+
     @ViewBuilder private func footer(hasItems: Bool) -> some View {
         if shortcuts && picking == nil && hasItems {
             VStack(alignment: .leading, spacing: Style.tight) {
@@ -458,6 +503,12 @@ struct ListView: View {
                 }.buttonStyle(.plain)
             }
             Spacer()
+            let reviewed = monitor.reviewedItems.count
+            if reviewed > 0 {
+                Button("확인함 \(reviewed)") { picking = picking == .reviewed ? nil : .reviewed }
+                    .buttonStyle(.borderless).fixedSize()
+                    .accessibilityLabel("확인함 \(reviewed)개 관리")
+            }
             if !monitor.prefs.hidden.isEmpty {
                 Button("안 보기 \(monitor.prefs.hidden.count)") { picking = picking == .hidden ? nil : .hidden }
                     .buttonStyle(.borderless).fixedSize()
