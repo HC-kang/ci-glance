@@ -54,7 +54,20 @@ struct RunList {
         }
     }
 
-    init(_ items: [Status.Item], expanded: Set<Group>) {
+    init(_ items: [Status.Item], expanded: Set<Group>, query: String = "") {
+        let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        if !terms.isEmpty {
+            // 검색에서는 접힌 실행과 최근 100개 밖의 실행도 찾아 바로 연다.
+            rows = items.compactMap { item in
+                let run = item.run
+                let fields = [run.repo, run.branch, run.workflow, run.title, item.state.label]
+                return terms.allSatisfy { term in
+                    fields.contains { $0.localizedCaseInsensitiveContains(term) }
+                } ? .run(item) : nil
+            }
+            omitted = 0
+            return
+        }
         let attention = items.prefix(while: \.needsAttention)
         let history = Self.visible(items).dropFirst(attention.count)
         omitted = items.count - attention.count - history.count

@@ -29,6 +29,17 @@ struct Prefs: Codable, Equatable {
         return accounts.first
     }
 
+    func connecting(account: String, owner: String) -> Prefs {
+        var next = self
+        next.account = account
+        next.owner = owner
+        if self.owner != owner {
+            next.repos = []
+            next.branches = []
+        }
+        return next
+    }
+
     var hasFilters: Bool { !repos.isEmpty || !branches.isEmpty || mineOnly }
 
     mutating func clearFilters() {

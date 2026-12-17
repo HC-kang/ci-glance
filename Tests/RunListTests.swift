@@ -6,6 +6,16 @@ func runListTests() {
     monitor.show(Demo("crowded"))
     let items = monitor.items
     equal("레포 수", monitor.repoNames.count, 124)
+    func matches(_ query: String) -> [String] {
+        RunList(items, expanded: [], query: query).rows.compactMap {
+            if case let .run(item) = $0 { return item.run.repo }
+            return nil
+        }
+    }
+    equal("접힌 실행도 레포와 워크플로로 찾는다", matches("MODULE-001 검사"), ["module-001"])
+    equal("100개 밖의 실행도 제목으로 찾는다", matches("설치 안내"), ["harbor-docs"])
+    equal("PR 번호와 브랜치를 함께 찾는다", matches("#127 develop"), ["module-119"])
+    equal("없는 검색어는 빈 목록을 돌려준다", matches("not-matched"), [])
     let folded = RunList(items, expanded: [])
     equal("실패와 배포 안 됨을 먼저 보인다", folded.rows.prefix(2).compactMap { row -> RunState? in
         if case let .run(item) = row { return item.state }
@@ -37,6 +47,12 @@ func runListTests() {
     equal("같은 조직의 이름은 뺀다", run.shortTitle, "#9  fix/a")
     run.title = "Merge pull request #9"
     equal("다른 제목은 보존한다", run.shortTitle, run.title)
+    let oldPrefs = Prefs(account: "one", owner: "space", repos: ["api"], branches: ["main"], reviews: ["2:1": t0])
+    let changed = oldPrefs.connecting(account: "two", owner: "next")
+    equal("계정과 조직을 한 번에 바꾸고 옛 조직의 조건만 지운다", changed,
+          Prefs(account: "two", owner: "next", reviews: ["2:1": t0]))
+    equal("조직을 고르기 전까지 기존 연결을 유지한다", oldPrefs.account, "one")
+    equal("같은 조직은 거르기 조건을 보존한다", oldPrefs.connecting(account: "two", owner: "space").repos, ["api"])
     var prefs = Prefs()
     equal("첫 계정 하나만 자동으로 고른다", prefs.suggestedAccount(["a"]), "a")
     equal("여럿이면 기다린다", prefs.suggestedAccount(["a", "b"]), nil)

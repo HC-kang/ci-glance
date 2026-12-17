@@ -8,17 +8,23 @@ struct ListView: View {
     @State private var expanded: Set<RunList.Group> = []
     @State private var selection: RunList.Key?
     @State private var picking: Picking?
+    @State private var query = ""
+    @State private var showSearch = false
+    @FocusState private var searchFocused: Bool
+    private var filtering: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     enum Picking { case repos, branches }
 
     var body: some View {
         let items = monitor.items
+        let model = RunList(items, expanded: expanded, query: query)
         VStack(spacing: 0) {
             VStack(spacing: 0) {
                 header
                 if monitor.prefs.isConfigured {
                     notices
                     filters
+                    if showSearch && picking == nil { searchBar(model.rows.count) }
                 }
             }
             .background(LinearGradient(colors: [.cyan.opacity(0.09), .indigo.opacity(0.055), .clear],
@@ -28,13 +34,13 @@ struct ListView: View {
                 switch picking {
                 case .repos: PickList(title: "레포", names: monitor.repoNames, picked: $monitor.prefs.repos) { picking = nil }
                 case .branches: PickList(title: "브랜치", names: monitor.branchNames, picked: $monitor.prefs.branches) { picking = nil }
-                case nil: list(items)
+                case nil: list(model)
                 }
             } else {
                 welcome
             }
             Divider()
-            footer(hasItems: !items.isEmpty)
+            footer(hasItems: !model.rows.isEmpty)
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .frame(width: 480, height: 604)
@@ -138,8 +144,46 @@ struct ListView: View {
         }
     }
 
+    private func closeSearch() {
+        query = ""
+        searchFocused = false
+        showSearch = false
+    }
+
+    private func searchBar(_ count: Int) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundColor(.secondary).accessibilityHidden(true)
+            TextField("레포, 브랜치, 워크플로, 제목, PR 번호", text: $query)
+                .textFieldStyle(.plain).focused($searchFocused)
+                .accessibilityLabel("실행 검색")
+                .onAppear { DispatchQueue.main.async { searchFocused = true } }
+                .onChange(of: query) { _ in selection = nil }
+                .onExitCommand(perform: closeSearch)
+                .onSubmit {
+                    searchFocused = false
+                    selection = keyboardList.rows.first?.id
+                }
+            if filtering {
+                Text("검색 결과 \(count)개").font(.caption).monospacedDigit().foregroundColor(.secondary).fixedSize()
+            }
+            Button(action: closeSearch) { Image(systemName: "xmark.circle.fill") }
+                .buttonStyle(.plain).foregroundColor(.secondary).accessibilityLabel("검색 닫기")
+        }
+        .padding(.horizontal, 10).frame(height: 30)
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(searchFocused ? Color.accentColor : .secondary.opacity(0.3)))
+        .padding(.horizontal, 16).padding(.bottom, 10)
+    }
+
     private var filters: some View {
         HStack(spacing: 8) {
+            Button {
+                picking = nil
+                if showSearch { searchFocused = true }
+                showSearch = true
+            } label: { Image(systemName: "magnifyingglass") }
+            .keyboardShortcut("f").buttonStyle(ToolButton(active: showSearch))
+            .accessibilityLabel("실행 검색").help("실행 검색 (⌘F)")
             filterButton("레포", monitor.prefs.repos, .repos)
             filterButton("브랜치", monitor.prefs.branches, .branches)
             Spacer(minLength: 4)
@@ -159,7 +203,7 @@ struct ListView: View {
                 Text(picked.isEmpty ? title : "\(title) \(value)").lineLimit(1).truncationMode(.middle)
                 Image(systemName: picking == target ? "chevron.up" : "chevron.down").imageScale(.small)
             }
-            .frame(maxWidth: 125, alignment: .leading).fixedSize(horizontal: picked.isEmpty, vertical: true)
+            .frame(maxWidth: 104, alignment: .leading).fixedSize(horizontal: picked.isEmpty, vertical: true)
         }
         .buttonStyle(ToolButton(active: !picked.isEmpty || picking == target))
         .accessibilityLabel("\(title) 거르기, \(value)")
@@ -167,11 +211,14 @@ struct ListView: View {
 
     // MARK: - 목록
 
-    @ViewBuilder private func list(_ items: [Status.Item]) -> some View {
-        if items.isEmpty {
+    @ViewBuilder private func list(_ model: RunList) -> some View {
+        if model.rows.isEmpty {
             VStack(spacing: 6) {
                 Spacer()
-                if monitor.isLoading, !monitor.isLost {
+                if filtering {
+                    Text("검색어와 일치하는 실행이 없습니다").font(.headline)
+                    Button("검색 지우기") { query = ""; searchFocused = true }
+                } else if monitor.isLoading, !monitor.isLost {
                     ProgressView()
                     Text("실행을 불러오는 중입니다").foregroundColor(.secondary)
                 } else if monitor.isLost {
@@ -188,13 +235,14 @@ struct ListView: View {
             }
             .frame(maxWidth: .infinity)
         } else {
-            let model = RunList(items, expanded: expanded)
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(model.rows) { row in
                             VStack(alignment: .leading, spacing: 0) {
-                                if row.id == model.recentStart {
+                                if filtering {
+                                    if row.id == model.rows.first?.id { sectionTitle("검색 결과") }
+                                } else if row.id == model.recentStart {
                                     sectionTitle("최근 실행")
                                 } else if row.id == model.rows.first?.id {
                                     sectionTitle("먼저 볼 것")
@@ -243,7 +291,7 @@ struct ListView: View {
                 }
                 .background(Color.primary.opacity(0.028))
                 .onChange(of: selection) { if let key = $0 { proxy.scrollTo(key) } }
-                .background(keys)
+                .background { if !searchFocused { keys } }
             }
             .opacity(monitor.isLost ? 0.75 : 1)
         }
@@ -254,7 +302,7 @@ struct ListView: View {
     }
 
     // SwiftUI가 단축키의 클로저를 재사용해도 이동한 줄과 펼친 묶음을 기준으로 찾는다.
-    private var keyboardList: RunList { RunList(monitor.items, expanded: expanded) }
+    private var keyboardList: RunList { RunList(monitor.items, expanded: expanded, query: query) }
 
     // macOS 13에서도 키보드 탐색 설정과 관계없이 목록 안에서 동작한다.
     private var keys: some View {
@@ -266,7 +314,7 @@ struct ListView: View {
                 monitor.toggleReview(item)
                 // 확인한 줄을 따라가지 않고 그 자리에 올라온 다음 줄을 골라 이어서 확인할 수 있게 한다.
                 let after = keyboardList.rows
-                selection = after[min(index, after.count - 1)].id
+                selection = after.isEmpty ? nil : after[min(index, after.count - 1)].id
             }.keyboardShortcut("k", modifiers: .command)
             Button("다음 실행") { selection = keyboardList.move(from: selection, by: 1) }.keyboardShortcut(.downArrow, modifiers: [])
             Button("이전 실행") { selection = keyboardList.move(from: selection, by: -1) }.keyboardShortcut(.upArrow, modifiers: [])

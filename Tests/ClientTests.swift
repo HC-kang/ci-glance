@@ -64,6 +64,15 @@ func runJSON(_ number: Int, _ conclusion: String?, repo: String = "orchard-api",
 
 func clientTests() async {
     print("GitHub 읽기")
+    FakeGitHub.reset { request in
+        let first = request.url!.query!.contains("page=1&") || request.url!.query!.hasSuffix("page=1")
+        let names = first ? Array(0..<100) : [99, 100]
+        let body = names.map { "{\"login\":\"space-\($0)\"}" }.joined(separator: ",")
+        return .init(headers: first ? ["X-GitHub-SSO": "partial-results"] : [:], body: "[\(body)]")
+    }
+    let organizations = try? await FakeGitHub.client().orgs()
+    equal("조직 100개를 넘어도 중복 없이 모두 불러온다", organizations?.value.count, 101)
+    equal("첫 페이지의 SSO 경고를 보존한다", organizations?.partial, true)
     let client = FakeGitHub.client()
     FakeGitHub.reset { request in
         let path = request.url!.path

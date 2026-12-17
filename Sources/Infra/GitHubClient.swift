@@ -55,8 +55,17 @@ actor GitHubClient {
     func login() async throws -> String { try await page("/user", as: Account.self)!.value.login }
 
     func orgs() async throws -> Page<[String]> {
-        let page = try await page("/user/orgs", query: ["per_page": "100"], as: [Account].self)!
-        return Page(value: page.value.map(\.login), etag: nil, partial: page.partial)
+        var names: [String] = [], seen = Set<String>()
+        var number = 1, partial = false
+        while true {
+            let result = try await page("/user/orgs", query: ["per_page": "100", "page": "\(number)"], as: [Account].self)!
+            let previous = names.count
+            for account in result.value where seen.insert(account.login).inserted { names.append(account.login) }
+            partial = partial || result.partial
+            if result.value.count < 100 || previous == names.count { break }
+            number += 1
+        }
+        return Page(value: names, etag: nil, partial: partial)
     }
 
     /// nil이면 바뀐 것이 없다(304).
