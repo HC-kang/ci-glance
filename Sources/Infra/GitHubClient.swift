@@ -125,7 +125,6 @@ actor GitHubClient {
         let (data, response) = try await get(path, query: query, etag: etag)
         if response.statusCode == 304 { return nil }
         let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
         decoder.dateDecodingStrategy = .custom { decoder in
             let text = try decoder.singleValueContainer().decode(String.self)
             guard let date = Self.date(text) else { throw APIError.badData }
@@ -155,13 +154,11 @@ actor GitHubClient {
         return (data, response)
     }
 
-    private static let seconds = ISO8601DateFormatter()
-    private static let fractions: ISO8601DateFormatter = {
-        let format = ISO8601DateFormatter()
-        format.formatOptions.insert(.withFractionalSeconds)
-        return format
-    }()
-    static func date(_ text: String) -> Date? { seconds.date(from: text) ?? fractions.date(from: text) }
+    private static let seconds = Date.ISO8601FormatStyle()
+    private static let fractions = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+    static func date(_ text: String) -> Date? {
+        (try? seconds.parse(text)) ?? (try? fractions.parse(text))
+    }
 
     private static func rate(_ response: HTTPURLResponse) -> RateReading? {
         func number(_ name: String) -> Int? { response.value(forHTTPHeaderField: name).flatMap(Int.init) }

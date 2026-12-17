@@ -112,6 +112,12 @@ func clientTests() async {
     let text = try? await client.log(owner: "maple-works", repo: "orchard-api", job: job, step: nil)
     equal("로그는 다른 호스트에서 받고, 그 호스트에는 토큰을 보내지 않는다",
           [text] + FakeGitHub.seen.map { $0.value(forHTTPHeaderField: "Authorization") }, ["끝", "Bearer secret-token", nil])
+    FakeGitHub.reset { _ in
+        .init(body: #"{"jobs":[{"id":1,"name":"test","status":"completed","started_at":"2027-01-05T01:00:00Z","completed_at":"2027-01-05T01:00:05.250Z","steps":[{"name":"test","number":1,"started_at":"2027-01-05T01:00:01Z","completed_at":"2027-01-05T01:00:05Z"}]}]}"#)
+    }
+    let timed = try? await client.jobs(owner: "demo", repo: "sample", run: 1).first
+    equal("잡의 소수점 초를 보존한다", timed?.duration, 5.25)
+    equal("단계의 시작과 종료 시각을 읽는다", timed?.steps?.first?.completedAt?.timeIntervalSince(timed?.steps?.first?.startedAt ?? .distantPast), 4)
     check("소수점 초가 있는 시각도 읽는다", GitHubClient.date("2027-01-05T01:00:05.250Z") != nil && GitHubClient.date("2027-01-05T01:00:05Z") != nil)
 
     func failure(_ status: Int, _ headers: [String: String] = [:], _ body: String = "{}") -> APIError? {

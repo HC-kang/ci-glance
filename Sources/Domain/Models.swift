@@ -33,11 +33,18 @@ struct Run: Equatable, Identifiable {
 
 struct Job: Decodable, Equatable, Identifiable {
     struct Step: Decodable, Equatable {
+        private enum CodingKeys: String, CodingKey {
+            case name, number, conclusion, startedAt = "started_at", completedAt = "completed_at"
+        }
         var name: String
         var number: Int
         var conclusion: String?
         var startedAt: Date?
         var completedAt: Date?
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, status, conclusion, steps, startedAt = "started_at", completedAt = "completed_at"
     }
 
     var id: Int
@@ -56,22 +63,33 @@ struct Job: Decodable, Equatable, Identifiable {
 }
 
 struct Repo: Decodable, Equatable {
+    private enum CodingKeys: String, CodingKey { case name, pushedAt = "pushed_at", archived, disabled }
     var name: String
     var pushedAt: Date?
     var archived: Bool?
     var disabled: Bool?
 }
 
-struct RunPage: Decodable { var workflowRuns: [Run] }
+struct RunPage: Decodable {
+    private enum CodingKeys: String, CodingKey { case workflowRuns = "workflow_runs" }
+    var workflowRuns: [Run]
+}
 struct JobPage: Decodable { var jobs: [Job] }
 struct Account: Decodable { var login: String }
 
 extension Run: Decodable {
     private enum Key: String, CodingKey {
-        case id, runAttempt, runNumber, workflowId, name, displayTitle, headBranch, event, status, conclusion
-        case createdAt, runStartedAt, updatedAt, actor, triggeringActor, htmlUrl, repository, headRepository
+        case id, name, event, status, conclusion, actor, repository
+        case runAttempt = "run_attempt", runNumber = "run_number", workflowId = "workflow_id"
+        case displayTitle = "display_title", headBranch = "head_branch", htmlUrl = "html_url"
+        case createdAt = "created_at", runStartedAt = "run_started_at", updatedAt = "updated_at"
+        case triggeringActor = "triggering_actor", headRepository = "head_repository"
     }
-    private struct RepoRef: Decodable { var name: String; var fullName: String }
+    private struct RepoRef: Decodable {
+        private enum CodingKeys: String, CodingKey { case name, fullName = "full_name" }
+        var name: String
+        var fullName: String
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
