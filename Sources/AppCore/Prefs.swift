@@ -23,6 +23,14 @@ struct Prefs: Codable, Equatable {
         return accounts.first
     }
 
+    var hasFilters: Bool { !repos.isEmpty || !branches.isEmpty || mineOnly }
+
+    mutating func clearFilters() {
+        repos = []
+        branches = []
+        mineOnly = false
+    }
+
     var isConfigured: Bool { !owner.isEmpty && (method == .pasted || !account.isEmpty) }
     var deployRule: DeployRule {
         DeployRule(keywords: Self.list(deployKeywords), manualBranches: Self.list(manualBranches))

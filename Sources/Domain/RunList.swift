@@ -39,10 +39,15 @@ struct RunList {
         omitted = items.count - attention.count - history.count
         rows = attention.filter { !$0.isActive }.map(Row.run)
         append(attention.filter(\.isActive), group: .active, expanded: expanded)
-        append(history.filter { $0.state == .deployPending }, group: .pending, expanded: expanded)
-        let recent = history.filter { $0.state != .deployPending }
-        recentStart = recent.first.map { .run($0.id) }
-        rows += recent.map(Row.run)
+        let firstRecent = rows.count
+        let pending = history.filter { $0.state == .deployPending }
+        if pending.count > 1 {
+            append(pending, group: .pending, expanded: expanded)
+            rows += history.filter { $0.state != .deployPending }.map(Row.run)
+        } else {
+            rows += history.map(Row.run)
+        }
+        if !history.isEmpty { recentStart = rows[firstRecent].id }
     }
 
     private mutating func append(_ items: [Status.Item], group: Group, expanded: Set<Group>) {

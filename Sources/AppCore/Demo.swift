@@ -29,7 +29,9 @@ struct Demo {
         expandFailure = name == "busy"
         prefs.account = Self.login
         prefs.owner = "demo-space"
-        let now = Date()
+        let clock = Date()
+        let now = clock - (name == "offline" ? 1500 : name == "limited" ? 420 : 0)
+        lastContact = now
         var id = 100
         func job(_ name: String, _ conclusion: String?, _ seconds: Double, steps: [Job.Step] = []) -> Job {
             id += 1
@@ -83,11 +85,9 @@ struct Demo {
             if name == "setup" { prefs = Prefs(); lastContact = nil }
         case "offline":
             trouble = .offline
-            lastContact = now - 1500
         case "limited":
-            trouble = .limited(until: now + 1200)
-            lastContact = now - 420
-            usage.rate = .init(limit: 5000, remaining: 214, reset: now + 1200)
+            trouble = .limited(until: clock + 1200)
+            usage.rate = .init(limit: 5000, remaining: 214, reset: clock + 1200)
         case "loggedout":
             trouble = .token(.ghLoggedOut)
             watched = [:]

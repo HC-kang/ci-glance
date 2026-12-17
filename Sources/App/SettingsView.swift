@@ -27,7 +27,7 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .textFieldStyle(.roundedBorder)
-        .frame(width: 500, height: 640)
+        .frame(width: 510, height: 650)
         .onAppear {
             ghPathDraft = monitor.prefs.ghPath
             ownerDraft = monitor.prefs.owner
@@ -57,7 +57,7 @@ struct SettingsView: View {
                     Button("저장", action: savePath).disabled(ghPathDraft == monitor.prefs.ghPath)
                         .accessibilityLabel("gh 위치 저장")
                 }
-                note(accountNote ?? "토큰은 필요할 때 gh에서 읽어 메모리에만 둡니다. gh의 활성 계정은 바꾸지 않습니다.")
+                note(accountNote ?? "gh의 활성 계정은 바꾸지 않습니다. 토큰은 메모리에만 둡니다.")
             case .pasted:
                 SecureField("토큰", text: $tokenDraft, prompt: Text("github_pat_…"))
                 HStack {
@@ -258,6 +258,6 @@ struct SettingsView: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }

@@ -22,7 +22,12 @@ open build/CIGlance.app
 
 ## 연결
 
-메뉴 막대 아이콘을 누르고 설정에서 계정과 조직을 고른다.
+메뉴 막대 아이콘을 누르고 설정을 연다.
+
+1. GitHub 계정을 고른다. 처음 연결할 때 저장된 계정과 조직이 없고 `gh` 계정이 하나면 앱이 그 계정을 고른다.
+2. 지켜볼 조직을 고른다. 조직 이름이나 `gh` 위치를 직접 입력하면 저장 단추나 Return 키로 저장한다. 실행 판정 조건은 자동으로 저장한다.
+
+로그인할 때 앱을 열려면 설정에서 「로그인할 때 CI Glance 열기」를 켠다. 기본값은 꺼짐이다. macOS에서 승인을 요구하면 시스템 설정의 로그인 항목에서 승인한다.
 
 - **gh CLI(기본, 2.40 이상)**: `gh auth login`으로 로그인한 계정을 고른다. 앱은 켤 때와 401을 받았을 때 `gh auth token --user <계정>`을 실행하고, 토큰을 메모리에만 둔다. `gh`의 활성 계정은 바꾸지 않는다. `gh`는 `/opt/homebrew/bin`과 `/usr/local/bin`에서 찾는다. 다른 곳에 있으면 설정에서 위치를 정한다.
 - **붙여 넣은 토큰**: `gh`를 쓰지 않을 때 고른다. 토큰은 macOS 키체인에만 둔다.
@@ -35,6 +40,23 @@ open build/CIGlance.app
 | classic, gh | `repo`, `read:org` |
 
 `gh` 토큰에는 쓰기 권한도 들어 있다. 앱 코드는 GET 요청만 보내고, `scripts/check-read-only.sh`가 시험 때마다 이것을 검사한다.
+
+## 목록 읽기
+
+메뉴 막대에는 실패, 배포 안 됨, 승인 대기, 도는 중 순으로 첫 번째 상태의 수만 표시한다. 아이콘에 포인터를 올리거나 목록을 열면 다른 상태의 수도 보인다.
+
+![메뉴 막대의 상태별 그림](docs/images/menubar.png)
+
+실패와 배포 안 됨, 승인 대기를 먼저 보여 준다. 도는 실행과 차례를 기다리는 실행은 합쳐서 두 건 이상이면 묶는다. 지난 실행은 최근 100개까지 보인다. 그중 배포 대기가 두 건 이상이면 한 줄로 묶는다. 묶음을 펼치면 각 실행을 볼 수 있다.
+
+| 키 | 동작 |
+|---|---|
+| ↑, ↓ | 이전 줄, 다음 줄 |
+| →, ← | 묶음이나 잡 펼치기, 접기 |
+| Space | 펼치기와 접기 전환 |
+| Return | GitHub에서 실행 열기 또는 묶음 펼치기와 접기 전환 |
+
+![잡과 로그 화면](docs/images/jobs.png)
 
 ## 상태를 정하는 방법
 
@@ -73,4 +95,8 @@ GitHub은 계정마다 시간당 5,000번까지 받는다. 앱은 조건부 요�
 CIGLANCE_DEMO=busy CIGLANCE_WINDOW=list,settings build/CIGlance.app/Contents/MacOS/CIGlance
 ```
 
-`CIGLANCE_DEMO`에는 `busy`, `good`, `offline`, `limited`, `loggedout`을 쓸 수 있다. 이 레포에는 회사 이름, 사내 주소, 사람 이름, 실제 로그를 넣으면 안 된다.
+`CIGLANCE_DEMO`에는 `busy`, `good`, `offline`, `limited`, `loggedout`, `crowded`(레포 124개), `empty`(빈 목록), `setup`(첫 연결)을 쓸 수 있다. 데모에서는 실행을 열면 브라우저를 여는 대신 실행 번호만 기록한다. 로그인 항목과 키체인은 변경할 수 없다.
+
+앱 아이콘은 `swift scripts/make-icon.swift`로 다시 만든다.
+
+이 레포에는 회사 이름, 사내 주소, 사람 이름, 실제 로그를 넣으면 안 된다.

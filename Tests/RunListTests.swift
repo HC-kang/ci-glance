@@ -24,6 +24,12 @@ func runListTests() {
     equal("아래로 묶음까지 이동한다", folded.move(from: folded.rows[1].id, by: 1), .group(.active))
     equal("접은 실행은 건너뛴다", folded.move(from: .group(.pending), by: -1), .group(.active))
     equal("빈 목록에서 이동한다", RunList([], expanded: []).move(from: nil, by: 1), nil)
+    equal("배포 대기 묶음은 최근 실행에 둔다", folded.recentStart, .group(.pending))
+    let good = Monitor(demo: true)
+    good.show(Demo("good"))
+    let quiet = RunList(good.items, expanded: [])
+    equal("배포 대기 한 건은 원래 순서에 둔다", quiet.rows.map(\.id), good.items.map { .run($0.id) })
+    equal("모두 성공이면 최근 실행으로 시작한다", quiet.recentStart, quiet.rows.first?.id)
     var run = makeRun(1, "success")
     run.title = "Merge pull request #9 from demo/fix/a"
     equal("PR 번호와 출처를 남긴다", run.shortTitle, "#9  demo/fix/a")
@@ -35,6 +41,12 @@ func runListTests() {
     prefs.account = "b"
     equal("기존 계정을 바꾸지 않는다", prefs.suggestedAccount(["a"]), nil)
     prefs.account = ""
+    prefs.repos = ["a"]
+    prefs.branches = ["main"]
+    prefs.mineOnly = true
+    check("조건을 고르면 초기화를 보인다", prefs.hasFilters)
+    prefs.clearFilters()
+    equal("거르기만 지운다", prefs, Prefs())
     prefs.owner = "demo"
     equal("기존 조직에 임의로 연결하지 않는다", prefs.suggestedAccount(["a"]), nil)
 }
