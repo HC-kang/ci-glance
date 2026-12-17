@@ -334,7 +334,7 @@ func monitorTests() async {
 
     // 서버가 정상인데 레포가 조용해져 간격이 늘어나는 동안.
     pushed = ISO8601DateFormatter().string(from: clock - 5 * 86_400)
-    runs = [runJSON(335, "success", at: clock - 86_400 + 600)]
+    runs = [runJSON(335, "success", at: clock - 86_400 + 1200)]
     deploy = "success"
     await cycle()
     var glances: Set<String> = []
