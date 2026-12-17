@@ -401,3 +401,46 @@ func monitorTests() async {
     equal("시계를 되돌리면 실행을 다시 계산한다", monitor.items.count, 1)
     check("저장된 설정에 토큰이 없다", !"\(defaults.dictionaryRepresentation())".contains("secret-token"))
 }
+
+/// 같은 자료로 30분 동안 확인한 시각을 모두 비교한다. 실제 네트워크와 시계는 쓰지 않는다.
+@MainActor
+func cadenceTests() async {
+    let suite = "ci-glance-cadence-tests"
+    let defaults = UserDefaults(suiteName: suite)!
+    defaults.removePersistentDomain(forName: suite)
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var clock = t0
+    var prefs = Prefs(account: "demo", owner: "sample")
+    prefs.deployKeywords = ""
+    prefs.save(defaults)
+    let monitor = Monitor(defaults: defaults, now: { clock }, token: { _ in "demo" }, makeClient: FakeGitHub.client)
+    var sent: [String: [Int]] = [:], notices: [Int] = []
+    monitor.onAlert = { _ in notices.append(Int(clock.timeIntervalSince(t0))) }
+    let active = runJSON(1, nil, repo: "hot", branch: "active", at: t0)
+    let warm = runJSON(2, "success", repo: "warm", at: t0 - 3600)
+    let cold = runJSON(3, "success", repo: "cold", at: t0 - 172800)
+    for second in stride(from: 0, through: 1800, by: 5) {
+        clock = t0 + Double(second)
+        let transition = runJSON(second < 20 ? 4 : second < 40 ? 5 : 6, second == 20 ? "failure" : "success",
+                                 repo: "hot", at: clock)
+        FakeGitHub.reset { request in
+            let path = request.url!.path
+            if path == "/user" { return .init(body: #"{"login":"demo"}"#) }
+            if path.hasSuffix("/repos") {
+                return .init(body: #"[{"name":"hot"},{"name":"warm"},{"name":"cold"},{"name":"idle"}]"#)
+            }
+            let rows = path.contains("/hot/") ? active + "," + transition :
+                path.contains("/warm/") ? warm : path.contains("/cold/") ? cold : ""
+            return .init(body: #"{"workflow_runs":[\#(rows)]}"#)
+        }
+        await monitor.cycle()
+        for request in FakeGitHub.seen {
+            guard let url = request.url, url.path.hasSuffix("/actions/runs") else { continue }
+            sent[url.pathComponents[3], default: []].append(second)
+        }
+    }
+    for (name, interval) in [("hot", 20), ("warm", 120), ("cold", 600), ("idle", 1800)] {
+        equal("\(name) 레포의 30분간 요청 시각과 횟수를 유지한다", sent[name], Array(stride(from: 0, through: 1800, by: interval)))
+    }
+    equal("실패와 회복을 읽은 순환에서 바로 알린다", notices, [20, 40])
+}

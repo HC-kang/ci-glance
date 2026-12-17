@@ -15,6 +15,7 @@ struct TestMain {
         parsingTests()
         await clientTests()
         await monitorTests()
+        await cadenceTests()
         print(failures == 0 ? "✓ 시험 \(passed)개가 모두 통과했다" : "✗ 시험 \(failures)개가 실패했다(통과 \(passed)개)")
         exit(failures == 0 ? 0 : 1)
     }
