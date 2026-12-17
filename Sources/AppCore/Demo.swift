@@ -11,6 +11,7 @@ struct Demo {
     var prefs = Prefs()
     var lastContact: Date? = Date()
     var trouble: Monitor.Trouble?
+    var update = Monitor.Update.none
     var usage = GitHubClient.Usage(sent: 412, counted: 37, rate: .init(limit: 5000, remaining: 4870, reset: Date() + 2400))
 
     static let log = """
@@ -95,6 +96,8 @@ struct Demo {
         case "limited":
             trouble = .limited(until: clock + 1200)
             usage.rate = .init(limit: 5000, remaining: 214, reset: clock + 1200)
+        case "update":
+            update = .available(.init(tag: "v9.0.0", notes: "", assets: []))
         case "loggedout":
             trouble = .token(.ghLoggedOut)
             watched = [:]

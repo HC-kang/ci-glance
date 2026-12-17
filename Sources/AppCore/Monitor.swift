@@ -53,6 +53,8 @@ final class Monitor: ObservableObject {
     var onAlert: ([RunAlert]) -> Void = { _ in }
     /// 지난 실행을 몇 개까지 보이는가. 목록을 닫으면 처음 값으로 돌아간다.
     @Published var historyLimit = RunList.historyLimit
+    /// 앱의 새 판. `Updates.swift`가 다룬다.
+    @Published var update: Update = .none
     var reviewedItems: [Status.Item] { items.filter(\.reviewed) }
 
     /// 목록이 화면에 보일 때만 펼친 실행의 잡을 다시 읽는다.
@@ -618,6 +620,7 @@ final class Monitor: ObservableObject {
         lastContact = demo.lastContact
         trouble = demo.trouble
         usage = demo.usage
+        update = demo.update
         listLoaded = true
         // 잡 보기도 한 화면에 보이게 실패한 실행을 펼쳐 둔다.
         guard demo.expandFailure, let run = items.first(where: { $0.state == .failed })?.run else { return }

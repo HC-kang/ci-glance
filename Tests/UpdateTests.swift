@@ -1,0 +1,149 @@
+import CryptoKit
+import Foundation
+
+@discardableResult
+private func shell(_ path: String, _ arguments: [String]) -> (Int32, String) {
+    let process = Process(), pipe = Pipe()
+    process.executableURL = URL(fileURLWithPath: path)
+    process.arguments = arguments
+    process.standardOutput = pipe
+    process.standardError = pipe
+    try! process.run()
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+}
+
+private func sha256(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
+
+/// 서명한 가짜 앱을 만들어 zip으로 준다. `tamper`면 서명한 뒤에 실행 파일을 바꾼다.
+private func fakeRelease(in folder: URL, version: String, id: String = Updater.bundleID, tamper: Bool = false) -> (zip: Data, cdhash: String) {
+    let app = folder.appendingPathComponent("CIGlance.app")
+    try? FileManager.default.removeItem(at: app)
+    let macOS = app.appendingPathComponent("Contents/MacOS")
+    try! FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+    try! FileManager.default.copyItem(atPath: "/usr/bin/true", toPath: macOS.appendingPathComponent("CIGlance").path)
+    let plist: NSDictionary = ["CFBundleIdentifier": id, "CFBundleExecutable": "CIGlance", "CFBundleShortVersionString": version,
+                               "CFBundlePackageType": "APPL"]
+    plist.write(to: app.appendingPathComponent("Contents/Info.plist"), atomically: true)
+    shell("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none", app.path])
+    let (_, info) = shell("/usr/bin/codesign", ["-dvvv", app.path])
+    let cdhash = info.split(separator: "\n").first { $0.hasPrefix("CDHash=") }.map { String($0.dropFirst(7)) } ?? ""
+    if tamper {
+        let handle = try! FileHandle(forWritingTo: macOS.appendingPathComponent("CIGlance"))
+        try! handle.seek(toOffset: 0x4000)
+        handle.write(Data([0x90, 0x90, 0x90, 0x90]))
+        try! handle.close()
+    }
+    let zip = folder.appendingPathComponent("app.zip")
+    try? FileManager.default.removeItem(at: zip)
+    shell("/usr/bin/ditto", ["-c", "-k", "--keepParent", app.path, zip.path])
+    return (try! Data(contentsOf: zip), cdhash)
+}
+
+private func oldApp(in folder: URL) -> URL {
+    let target = folder.appendingPathComponent("Installed/CIGlance.app")
+    try? FileManager.default.removeItem(at: target)
+    try! FileManager.default.createDirectory(at: target.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+    try! Data("old".utf8).write(to: target.appendingPathComponent("Contents/old"))
+    return target
+}
+
+private func installedVersion(_ target: URL) -> String? {
+    NSDictionary(contentsOf: target.appendingPathComponent("Contents/Info.plist"))?["CFBundleShortVersionString"] as? String
+}
+
+private func installError(_ body: () throws -> Void) -> UpdateError? {
+    do { try body(); return nil } catch { return error as? UpdateError }
+}
+
+@MainActor
+func updateTests() async {
+    print("업데이트")
+    check("판 번호를 숫자로 비교한다", Updater.isNewer("v0.10.0", than: "0.9.9"))
+    check("같은 판은 새 판이 아니다", !Updater.isNewer("v0.2.0", than: "0.2.0"))
+    check("낮은 판은 새 판이 아니다", !Updater.isNewer("v0.1.9", than: "0.2.0"))
+    check("모양이 다른 태그는 무시한다", !Updater.isNewer("v1.0", than: "0.2.0") && !Updater.isNewer("latest", than: "0.2.0"))
+
+    let a = String(repeating: "a", count: 64), b = String(repeating: "B", count: 64)
+    let sums = "\(a)  CIGlance-1.0.0.zip\n\(b)  CIGlance-1.0.0.dmg\n"
+    equal("SHA256SUMS에서 파일의 값을 찾는다", Updater.checksum(sums, file: "CIGlance-1.0.0.dmg"), b.lowercased())
+    equal("없는 파일은 nil이다", Updater.checksum(sums, file: "CIGlance-0.9.0.zip"), nil)
+    equal("길이가 틀린 값은 쓰지 않는다", Updater.checksum("abc  CIGlance-1.0.0.zip", file: "CIGlance-1.0.0.zip"), nil)
+    let hash = "560e5fcbde3ad679c18cf5c69d65b9492a37406d"
+    equal("릴리스 글에서 CDHash를 찾는다", Updater.cdhash("명령 2>&1 | grep CDHash\n\n`CDHash=\(hash)`가 나와야 한다."), hash)
+    equal("CDHash가 없는 글은 nil이다", Updater.cdhash("CDHash를 비교한다"), nil)
+
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ciglance-update-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try! FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+    let good = fakeRelease(in: folder, version: "9.0.0")
+    let signature = Updater.signature(folder.appendingPathComponent("CIGlance.app"))
+    equal("Security로 읽은 CDHash가 codesign과 같다", signature?.cdhash, good.cdhash)
+    check("ad-hoc 서명으로 읽는다", signature?.adhoc == true)
+
+    var target = oldApp(in: folder)
+    equal("SHA-256이 다르면 바꾸지 않는다",
+          installError { try Updater.install(zip: good.zip, sha256: a, cdhash: good.cdhash, version: "9.0.0", over: target) }, .badChecksum)
+    equal("CDHash가 다르면 바꾸지 않는다",
+          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: hash, version: "9.0.0", over: target) }, .badSignature)
+    equal("판 번호가 다르면 바꾸지 않는다",
+          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: good.cdhash, version: "9.0.1", over: target) }, .badVersion)
+    check("실패한 뒤에도 원래 앱이 그대로다", FileManager.default.fileExists(atPath: target.appendingPathComponent("Contents/old").path))
+
+    let other = fakeRelease(in: folder, version: "9.0.0", id: "dev.example.Other")
+    equal("번들 ID가 다르면 바꾸지 않는다",
+          installError { try Updater.install(zip: other.zip, sha256: sha256(other.zip), cdhash: other.cdhash, version: "9.0.0", over: target) },
+          .badSignature)
+    let tampered = fakeRelease(in: folder, version: "9.0.0", tamper: true)
+    equal("서명한 뒤 바뀐 앱은 바꾸지 않는다",
+          installError { try Updater.install(zip: tampered.zip, sha256: sha256(tampered.zip), cdhash: tampered.cdhash, version: "9.0.0", over: target) },
+          .badSignature)
+    equal("격리된 위치에서 돌면 바꾸지 않는다",
+          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: good.cdhash, version: "9.0.0",
+                                             over: URL(fileURLWithPath: "/private/var/folders/x/AppTranslocation/y/d/CIGlance.app")) },
+          .translocated)
+
+    equal("모두 맞으면 바꾼다",
+          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: good.cdhash, version: "9.0.0", over: target) }, nil)
+    equal("바꾼 앱의 판", installedVersion(target), "9.0.0")
+    equal("바꾼 앱의 서명", Updater.signature(target)?.cdhash, good.cdhash)
+
+    // Monitor를 거쳐 확인하고 받는다.
+    let monitor = Monitor(defaults: UserDefaults(suiteName: "ciglance-update-\(UUID().uuidString)")!, demo: true)
+    func release(_ tag: String, notes: String? = nil, assets: [String] = ["CIGlance-9.1.0.zip", "SHA256SUMS"]) -> ReleaseFeed.Release {
+        .init(tag: tag, notes: notes ?? "`CDHash=\(good.cdhash)`",
+              assets: assets.map { .init(name: $0, url: URL(string: "https://github.com/x/y/releases/download/\(tag)/\($0)")!) })
+    }
+    await monitor.checkForUpdate(current: "9.1.0") { release("v9.1.0") }
+    equal("같은 판이면 최신이다", monitor.update, .upToDate)
+    await monitor.checkForUpdate(current: "9.0.0") { release("v9.1.0") }
+    equal("새 판을 찾는다", monitor.update, .available(release("v9.1.0")))
+    await monitor.checkForUpdate(current: "9.0.0") { throw APIError.offline }
+    equal("스스로 확인하다 실패하면 앞 상태를 둔다", monitor.update, .available(release("v9.1.0")))
+
+    let next = fakeRelease(in: folder, version: "9.1.0")
+    target = oldApp(in: folder)
+    var asked: [String] = []
+    let installed = await monitor.installUpdate(over: target) { url in
+        asked.append(url.lastPathComponent)
+        return url.lastPathComponent == "SHA256SUMS" ? Data("\(sha256(next.zip))  CIGlance-9.1.0.zip\n".utf8) : next.zip
+    }
+    // 위 release()의 CDHash는 9.0.0 앱의 값이다. 9.1.0 앱은 CDHash가 달라서 설치하지 않아야 한다.
+    check("릴리스 글의 CDHash와 다른 앱은 설치하지 않는다", !installed && monitor.update.release != nil, "\(monitor.update)")
+    equal("받은 순서", asked, ["SHA256SUMS", "CIGlance-9.1.0.zip"])
+
+    await monitor.checkForUpdate(current: "9.0.0") { release("v9.1.0", notes: "`CDHash=\(next.cdhash)`") }
+    let ok = await monitor.installUpdate(over: target) { url in
+        url.lastPathComponent == "SHA256SUMS" ? Data("\(sha256(next.zip))  CIGlance-9.1.0.zip\n".utf8) : next.zip
+    }
+    check("검증이 맞으면 설치한다", ok)
+    equal("설치한 뒤에는 받는 중으로 남지 않는다", monitor.update, .none)
+    equal("설치한 판", installedVersion(target), "9.1.0")
+
+    await monitor.checkForUpdate(current: "9.0.0") { release("v9.1.0", assets: ["CIGlance-9.1.0.dmg"]) }
+    let missing = await monitor.installUpdate(over: target) { _ in Data() }
+    check("zip이나 SHA256SUMS가 없으면 받지 않는다", !missing)
+    equal("없을 때 알리는 글", monitor.update, .failed(Monitor.message(UpdateError.missingAsset), release("v9.1.0", assets: ["CIGlance-9.1.0.dmg"])))
+}

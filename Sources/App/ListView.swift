@@ -4,6 +4,7 @@ struct ListView: View {
     @ObservedObject var monitor: Monitor
     var openSettings: () -> Void
     var openLink: (URL) -> Void
+    var installUpdate: () -> Void = {}
     @Environment(\.colorScheme) private var scheme
     @State private var expanded: Set<RunList.Group> = []
     @State private var selection: RunList.Key?
@@ -52,6 +53,7 @@ struct ListView: View {
                 }
                 .font(Style.detail).padding(.horizontal, 12).padding(.top, 8)
             }
+            if picking == nil { updateBanner }
             footer(hasItems: !model.rows.isEmpty)
         }
         .background(Color(nsColor: .windowBackgroundColor))
@@ -484,6 +486,34 @@ struct ListView: View {
                     }
                 }.padding(Style.inset)
             }
+        }
+    }
+
+    @ViewBuilder private var updateBanner: some View {
+        let update = monitor.update
+        if update.isNotice {
+            HStack(spacing: Style.gap) {
+                switch update {
+                case .installing(let release):
+                    ProgressView().controlSize(.small)
+                    Text("\(release.version)을 받아 검증하는 중입니다")
+                    Spacer()
+                case .failed(let text, _):
+                    Image(systemName: "exclamationmark.triangle").foregroundColor(Style.ink(.waiting, scheme))
+                    Text(text).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("릴리스 페이지") { openLink(ReleaseFeed.page) }.fixedSize()
+                case .available(let release):
+                    Image(systemName: "arrow.down.circle.fill").foregroundColor(.accentColor)
+                    Text("새 판 \(release.version)이 있습니다")
+                    Spacer()
+                    Button("바뀐 것") { openLink(ReleaseFeed.page) }.buttonStyle(.borderless).fixedSize()
+                    Button("업데이트") { installUpdate() }.fixedSize()
+                default:
+                    EmptyView()
+                }
+            }
+            .font(Style.detail).padding(.horizontal, 12).padding(.top, 8)
         }
     }
 
