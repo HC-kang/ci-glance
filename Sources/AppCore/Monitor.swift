@@ -51,6 +51,10 @@ final class Monitor: ObservableObject {
     @Published var prefs: Prefs { didSet { if prefs != oldValue { prefsChanged(from: oldValue) } } }
 
     var onAlert: ([RunAlert]) -> Void = { _ in }
+    /// 지난 실행을 몇 개까지 보이는가. 목록을 닫으면 처음 값으로 돌아간다.
+    @Published var historyLimit = RunList.historyLimit
+    var reviewedItems: [Status.Item] { items.filter(\.reviewed) }
+
     /// 목록이 화면에 보일 때만 펼친 실행의 잡을 다시 읽는다.
     var isListVisible = false
 
@@ -135,7 +139,7 @@ final class Monitor: ObservableObject {
 
     /// 확인한 실행도 남겨서 지난 실행의 잡을 읽는 범위가 바뀌지 않게 한다.
     var shownItems: [Status.Item] {
-        RunList.visible(items)
+        RunList.visible(items, limit: historyLimit)
     }
 
     var repoNames: [String] { watched.keys.sorted() }

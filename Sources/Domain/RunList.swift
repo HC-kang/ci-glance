@@ -44,8 +44,8 @@ struct RunList {
     let omitted: Int
 
     // 확인한 실행은 최근 100개 밖에 있어도 시간순으로 남겨 두어야 되돌릴 수 있다.
-    static func visible(_ items: [Status.Item]) -> [Status.Item] {
-        var remaining = historyLimit
+    static func visible(_ items: [Status.Item], limit: Int = historyLimit) -> [Status.Item] {
+        var remaining = limit
         return items.filter { item in
             if item.needsAttention || item.reviewed { return true }
             guard remaining > 0 else { return false }
@@ -54,13 +54,13 @@ struct RunList {
         }
     }
 
-    init(_ items: [Status.Item], expanded: Set<Group>, query: String = "") {
+    init(_ items: [Status.Item], expanded: Set<Group>, query: String = "", limit: Int = historyLimit) {
         let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
         if !terms.isEmpty {
             // 검색에서는 접힌 실행과 최근 100개 밖의 실행도 찾아 바로 연다.
             rows = items.compactMap { item in
                 let run = item.run
-                let fields = [run.repo, run.branch, run.workflow, run.title, item.state.label]
+                let fields = [run.repo, run.branch, run.workflow, run.title, item.state.label, item.reviewed ? "확인함" : ""]
                 return terms.allSatisfy { term in
                     fields.contains { $0.localizedCaseInsensitiveContains(term) }
                 } ? .run(item) : nil
@@ -69,7 +69,7 @@ struct RunList {
             return
         }
         let attention = items.prefix(while: \.needsAttention)
-        let history = Self.visible(items).dropFirst(attention.count)
+        let history = Self.visible(items, limit: limit).dropFirst(attention.count)
         omitted = items.count - attention.count - history.count
         let priority = attention.filter { !$0.isActive }
         rows = priority.prefix(5).map(Row.run)
