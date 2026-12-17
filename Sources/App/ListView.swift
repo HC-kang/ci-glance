@@ -315,10 +315,9 @@ struct ListView: View {
                             .accessibilityAddTraits(selection == row.id ? .isSelected : [])
                         }
                         if model.omitted > 0 {
-                            Button("이전 실행 \(min(RunList.historyLimit, model.omitted))개 더 보기 (남은 \(model.omitted)개)") {
-                                monitor.historyLimit += RunList.historyLimit
-                            }
-                            .controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, Style.gap)
+                            // 끝에 닿으면 이어서 보인다. 늘린 뒤에도 끝이 보이면 다시 늘리도록 id를 바꾼다.
+                            Color.clear.frame(height: 1).id(model.omitted)
+                                .onAppear { monitor.historyLimit += RunList.historyLimit }
                         }
                     }
                     .padding(.vertical, 4)
