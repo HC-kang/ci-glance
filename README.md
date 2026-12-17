@@ -8,28 +8,40 @@ GitHub Actions 상태를 macOS 메뉴 막대에서 보는 앱이다. 여러 레�
 
 ## 설치
 
-Apple Silicon 맥과 macOS 13 이상이 필요하다. 연결에는 [GitHub CLI](https://cli.github.com)(`gh`) 2.40 이상을 권장한다.
+Apple Silicon 맥과 macOS 13 이상이 필요하다. 연결에는 [GitHub CLI](https://cli.github.com)(`gh`) 2.40 이상을 권장한다. `gh`가 없으면 `brew install gh`로 설치하고 `gh auth login`으로 로그인한다.
 
-1. `gh`가 없으면 설치하고 로그인한다.
+### dmg로 받기
 
-   ```bash
-   brew install gh
-   gh auth login
-   ```
+1. [최신 릴리스](https://github.com/HC-kang/ci-glance/releases/latest)에서 `CIGlance-<판>.dmg`를 받아 연다.
+2. CI Glance를 Applications 폴더로 끌어 넣는다.
+3. Applications 폴더에서 CI Glance를 연다. 처음 열 때 macOS가 막으면 시스템 설정의 「개인정보 보호 및 보안」에서 「그래도 열기」를 누른다.
+4. 메뉴 막대에 생긴 아이콘을 누르고, 아래 「연결」대로 계정과 조직을 고른다.
 
-2. 최신 릴리스를 받아 `/Applications`에 넣고 연다. 앱을 켜 두었으면 먼저 메뉴 막대에서 끝낸다. 새 판으로 바꿀 때도 같은 명령을 쓴다.
+![dmg 창](docs/images/dmg.png)
 
-   ```bash
-   d="$(mktemp -d)"
-   gh release download --repo HC-kang/ci-glance --pattern 'CIGlance-*' --dir "$d"
-   (cd "$d" && shasum -a 256 -c CIGlance-*.sha256)
-   ditto -x -k "$d"/CIGlance-*.zip /Applications
-   open /Applications/CIGlance.app
-   ```
+앱은 Apple 개발자 인증서 없이 ad-hoc으로 서명한다. 그래서 브라우저로 받은 앱은 macOS가 처음 한 번 막는다. 터미널을 쓴다면 「그래도 열기」 대신 `xattr -dr com.apple.quarantine /Applications/CIGlance.app`을 실행해도 된다.
 
-3. 메뉴 막대에 생긴 아이콘을 누르고, 아래 「연결」대로 계정과 조직을 고른다.
+### 터미널로 받기
 
-[릴리스 페이지](https://github.com/HC-kang/ci-glance/releases/latest)에서 브라우저로 zip을 받아도 된다. 앱은 ad-hoc 서명만 해서, 브라우저로 받은 앱은 macOS가 열지 않는다. 이때는 `/Applications`로 옮긴 뒤 `xattr -dr com.apple.quarantine /Applications/CIGlance.app`을 실행하고 연다. `gh`로 받은 앱에는 이 표시가 붙지 않는다.
+`gh`로 받은 파일에는 macOS가 막는 표시가 붙지 않는다. 앱을 켜 두었으면 먼저 메뉴 막대에서 끝낸다. 새 판으로 바꿀 때도 같은 명령을 쓴다.
+
+```bash
+d="$(mktemp -d)"
+gh release download --repo HC-kang/ci-glance --pattern '*.zip' --pattern SHA256SUMS --dir "$d"
+(cd "$d" && shasum -a 256 -c --ignore-missing SHA256SUMS)
+ditto -x -k "$d"/CIGlance-*.zip /Applications
+open /Applications/CIGlance.app
+```
+
+### 서명 확인
+
+받은 앱이 릴리스의 빌드와 같은지는 CDHash(서명한 코드의 해시)로 비교한다. 아래 명령이 보여 주는 값은 릴리스 글의 「서명 확인」에 적힌 값과 같아야 한다. 다르면 열지 말고 지운다.
+
+```bash
+codesign --verify --deep --strict /Applications/CIGlance.app && codesign -dvvv /Applications/CIGlance.app 2>&1 | grep CDHash
+```
+
+릴리스 작업은 앱, zip을 푼 앱, dmg 안의 앱이 모두 같은 CDHash인지 비교하고, 다르면 릴리스를 올리지 않는다(`scripts/package.sh`). 같은 검사는 PR마다 돈다.
 
 자동 업데이트는 없다. 바뀐 것은 [CHANGELOG.md](CHANGELOG.md)에 적는다.
 
@@ -47,7 +59,7 @@ cp -R build/CIGlance.app /Applications/
 
 ### 릴리스 만들기
 
-`VERSION`과 `CHANGELOG.md`를 고쳐 main에 병합한 뒤 같은 판 번호의 태그를 올린다. 그러면 `release.yml`이 시험과 빌드를 하고 zip과 SHA-256 값을 릴리스에 올린다.
+`VERSION`과 `CHANGELOG.md`를 고쳐 main에 병합한 뒤 같은 판 번호의 태그를 올린다. 그러면 `release.yml`이 시험과 빌드를 하고 zip, dmg, `SHA256SUMS`를 릴리스에 올린다. dmg의 바탕 그림은 `swift scripts/make-dmg-background.swift`로 다시 그린다.
 
 ```bash
 git tag v$(cat VERSION) && git push origin v$(cat VERSION)

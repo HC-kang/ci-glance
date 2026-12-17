@@ -19,16 +19,12 @@ jobs:
         run: |
           scripts/run-tests.sh
           ./build.sh
-      - name: 묶고 SHA-256 적기
-        run: |
-          mkdir -p dist
-          name="CIGlance-$(cat VERSION).zip"
-          ditto -c -k --keepParent build/CIGlance.app "dist/$name"
-          (cd dist && shasum -a 256 "$name" > "$name.sha256")
+      - name: zip과 dmg로 묶고 서명 비교하기
+        run: scripts/package.sh
       - name: 릴리스 올리기
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes="$(awk -v v="$(cat VERSION)" '$0 ~ "^## \\[" v "\\]"{f=1;next} /^## \[/{f=0} f' CHANGELOG.md)"
-          install="$(sed -e "s|TAG|$GITHUB_REF_NAME|g" -e "s|REPO|$GITHUB_REPOSITORY|g" .github/release-install.md)"
-          gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes "${notes:-CHANGELOG.md 참고}"$'\n\n'"$install"
+          install="$(sed -e "s|TAG|$GITHUB_REF_NAME|g" -e "s|REPO|$GITHUB_REPOSITORY|g" -e "s|CDHASH|$(cat dist/CDHASH)|g" .github/release-install.md)"
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.dmg dist/SHA256SUMS --title "$GITHUB_REF_NAME" --notes "${notes:-CHANGELOG.md 참고}"$'\n\n'"$install"
