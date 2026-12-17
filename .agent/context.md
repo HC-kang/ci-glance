@@ -39,3 +39,9 @@
 - 릴리스는 `v$(cat VERSION)` 태그를 올리면 `release.yml`이 만든다. `scripts/package.sh`가 앱, zip을 푼 앱, dmg 안의 앱의 CDHash를 비교한다. CDHash는 Info.plist의 커밋 값까지 포함하므로 빌드마다 다르다.
 - GitHub macOS 실행기가 모자라면 잡이 단계 0개, runner 없이 실패나 취소로 끝난다. 코드 문제가 아니므로 그 실행만 다시 돌린다.
 - dmg 바탕은 밝게 그렸다. Finder 아이콘 이름의 색은 바탕이 아니라 시스템 모양을 따르므로, 어두운 모드에서는 이름이 흰색이라 흐리게 보일 수 있다. 실제 Finder 창으로는 확인하지 않았다.
+
+## 자동 업데이트 (2026-12-18)
+
+- v0.3.0부터 앱이 하루에 한 번 릴리스를 확인하고 스스로 바꾼다. 검증 값(SHA-256, CDHash)은 모두 같은 릴리스에서 온다. 계정이 털리면 막지 못한다. 서명 키를 따로 둘지는 사용자가 정할 일로 남았다.
+- `NSWorkspace.openApplication`으로 켠 앱은 부른 프로세스의 환경 변수를 물려받는다. `CIGLANCE_WINDOW=update-check`가 새 앱으로 넘어가 새 앱이 스스로 끝났다. 다시 켜기 전에 `CIGLANCE_*`를 지운다.
+- 업데이트 코드 파일(`Updater.swift`)은 `/usr/bin/ditto` 하나만 실행할 수 있다. `check-read-only.sh`의 규칙을 바꿀 때는 복사본에 우회 코드를 넣어 검사가 실패하는지 본다.
