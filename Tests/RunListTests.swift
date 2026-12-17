@@ -140,3 +140,39 @@ func reviewTests() {
     equal("31일이 지난 기록만 지운다", restored.prefs.reviews, ["2:1": t0 + 1])
     equal("다시 켜도 삭제한 기록이 돌아오지 않는다", Prefs.load(defaults), restored.prefs)
 }
+
+@MainActor
+func hiddenTests() {
+    let monitor = Monitor(demo: true)
+    monitor.show(Demo("good"))
+    let run = monitor.items.first!.run
+    monitor.prefs.hide(run)
+    monitor.prefs.hide(run)
+    equal("같은 줄기를 한 번만 숨긴다", monitor.prefs.hidden.count, 1)
+    check("숨긴 줄기는 목록에서 빠진다", !monitor.items.contains { $0.id == run.id })
+    check("숨기지 않은 실행이 성공해도 모두 성공이라고 표시하지 않는다", monitor.glance.badge.mark == .hidden && !monitor.glance.text.contains("모두 성공"))
+    var changed = run
+    changed.id += 1
+    changed.attempt += 1
+    check("새 실행과 재시도도 숨긴다", monitor.prefs.hiddenKeys.contains(Status.Line(changed)))
+    for key in [\Run.repo, \Run.branch, \Run.event] {
+        var other = run
+        other[keyPath: key] = "pull_request"
+        check("레포, 브랜치, PR 구분이 다르면 숨기지 않는다", !monitor.prefs.hiddenKeys.contains(Status.Line(other)))
+    }
+    changed.workflowID += 1
+    check("워크플로가 다르면 숨기지 않는다", !monitor.prefs.hiddenKeys.contains(Status.Line(changed)))
+    let original = monitor.prefs
+    let data = try! JSONEncoder().encode(original)
+    equal("안 보기를 다시 읽는다", Prefs.decode(data), original)
+    monitor.prefs.owner = "another"
+    check("다른 조직의 같은 이름에 적용하지 않는다", monitor.prefs.hidden.isEmpty)
+    monitor.prefs.owner = original.owner
+    monitor.prefs.restore(Status.Line(run))
+    equal("다시 보면 성공 판정이 돌아온다", monitor.glance, .good)
+    let saved = Data(#"{"owner":"demo","account":"acct","reviews":{"1:2":123},"repos":["api"]}"#.utf8)
+    let old = Prefs.decode(saved)
+    equal("옛 설정에서 계정과 조직을 유지한다", [old?.account, old?.owner], ["acct", "demo"])
+    equal("옛 확인 기록과 레포를 유지한다", old?.reviews["1:2"], Date(timeIntervalSinceReferenceDate: 123))
+    equal("옛 레포를 유지한다", old?.repos, ["api"])
+}

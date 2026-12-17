@@ -13,7 +13,8 @@ struct ListView: View {
     @FocusState private var searchFocused: Bool
     private var filtering: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    enum Picking { case repos, branches }
+    @State private var undoLine: Status.Line?
+    enum Picking { case repos, branches, hidden }
 
     var body: some View {
         let items = monitor.items
@@ -34,12 +35,23 @@ struct ListView: View {
                 switch picking {
                 case .repos: PickList(title: "레포", names: monitor.repoNames, picked: $monitor.prefs.repos) { picking = nil }
                 case .branches: PickList(title: "브랜치", names: monitor.branchNames, picked: $monitor.prefs.branches) { picking = nil }
+                case .hidden: hiddenList
                 case nil: list(model)
                 }
             } else {
                 welcome
             }
             Divider()
+            if let recent = monitor.prefs.hidden.first, recent.line == undoLine, picking == nil {
+                HStack {
+                    Text("\(recent.title) 줄기를 숨겼습니다").lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Button("되돌리기") { restore(recent.line) }.keyboardShortcut("z")
+                    Button { undoLine = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.plain).accessibilityLabel("안내 닫기")
+                }
+                .font(.callout).padding(.horizontal, 12).padding(.top, 8)
+            }
             footer(hasItems: !model.rows.isEmpty)
         }
         .background(Color(nsColor: .windowBackgroundColor))
@@ -49,8 +61,15 @@ struct ListView: View {
     // MARK: - 머리
 
     private func headline(_ glance: Glance) -> Glance {
+        if case let .hidden(_, other) = glance, case .busy = headline(other) { return headline(other) }
         if case let .reviewed(_, .some(other)) = glance, case .busy = other { return other }
         return glance
+    }
+
+    private func reviewedCount(_ glance: Glance) -> Int? {
+        if case let .hidden(_, other) = glance { return reviewedCount(other) }
+        if case let .reviewed(count, .some(other)) = glance, case .busy = other { return count }
+        return nil
     }
 
     private var header: some View {
@@ -91,7 +110,7 @@ struct ListView: View {
                 }
                 if monitor.prefs.isConfigured {
                     HStack(spacing: 6) {
-                        if case let .reviewed(count, .some(other)) = glance, case .busy = other {
+                        if let count = reviewedCount(glance) {
                             Text("확인함 \(count)").fixedSize().accessibilityHidden(true)
                             Divider().frame(height: 10)
                         }
@@ -274,7 +293,7 @@ struct ListView: View {
                                         .accessibilityLabel("\(title) \(count)개")
                                         .accessibilityValue(open ? "펼쳐짐" : "접힘")
                                     case let .run(item):
-                                        RunRow(monitor: monitor, item: item, openLink: openLink, selected: selection == row.id) { selection = row.id }
+                                        RunRow(monitor: monitor, item: item, openLink: openLink, selected: selection == row.id, hide: { hide(item.run) }) { selection = row.id }
                                     }
                                 }
                                 .background(selection == row.id ? Color.accentColor.opacity(0.16) : .clear)
@@ -307,6 +326,9 @@ struct ListView: View {
     // macOS 13에서도 키보드 탐색 설정과 관계없이 목록 안에서 동작한다.
     private var keys: some View {
         HStack {
+            Button("이 줄기 안 보기") {
+                if case let .run(item) = keyboardList.rows.first(where: { $0.id == selection }) { hide(item.run) }
+            }.keyboardShortcut("k", modifiers: [.command, .shift])
             Button("확인함 전환") {
                 let rows = keyboardList.rows
                 guard let index = rows.firstIndex(where: { $0.id == selection }),
@@ -358,6 +380,47 @@ struct ListView: View {
         .frame(maxWidth: .infinity)
     }
 
+    private func hide(_ run: Run) {
+        monitor.prefs.hide(run)
+        undoLine = Status.Line(run)
+        selection = nil
+    }
+
+    private func restore(_ line: Status.Line) {
+        monitor.prefs.restore(line)
+        if undoLine == line { undoLine = nil }
+        if monitor.prefs.hidden.isEmpty { picking = nil }
+    }
+
+    private var hiddenList: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("안 보기 \(monitor.prefs.hidden.count)개").font(.headline)
+                Spacer()
+                Button("목록으로") { picking = nil }.keyboardShortcut(.cancelAction)
+            }.padding(14)
+            Text("아래 줄기의 새 실행과 알림도 숨깁니다.")
+                .font(.callout).foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14)
+            ScrollView {
+                LazyVStack(spacing: 10) {
+                    ForEach(monitor.prefs.hidden) { entry in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(entry.title).fontWeight(.medium).textSelection(.enabled)
+                                Text(entry.subtitle).font(.callout).foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Button("다시 보기") { restore(entry.line) }
+                                .accessibilityLabel("\(entry.title), \(entry.subtitle) 다시 보기")
+                        }
+                        Divider()
+                    }
+                }.padding(14)
+            }
+        }
+    }
+
     private func footer(hasItems: Bool) -> some View {
         HStack {
             if picking == nil && monitor.prefs.isConfigured && hasItems {
@@ -369,6 +432,11 @@ struct ListView: View {
                 }
             }
             Spacer()
+            if !monitor.prefs.hidden.isEmpty {
+                Button("안 보기 \(monitor.prefs.hidden.count)") { picking = picking == .hidden ? nil : .hidden }
+                    .buttonStyle(.borderless).fixedSize()
+                    .accessibilityLabel("안 보기 \(monitor.prefs.hidden.count)개 관리")
+            }
             Button("끝내기") { NSApp.terminate(nil) }.buttonStyle(.borderless)
         }
         .font(.caption).foregroundColor(.secondary)

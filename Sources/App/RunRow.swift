@@ -5,6 +5,7 @@ struct RunRow: View {
     var item: Status.Item
     var openLink: (URL) -> Void
     var selected: Bool
+    var hide: () -> Void
     var select: () -> Void
     @State private var hovering = false
 
@@ -25,6 +26,7 @@ struct RunRow: View {
                     .accessibilityHint("GitHub 실행 페이지를 엽니다")
                     .accessibilityActions {
                         if item.canReview { Button(reviewLabel, action: review) }
+                        Button("이 줄기 안 보기", action: hide)
                     }
                 // 나타날 때 옆의 글이 밀리지 않게 자리를 늘 차지하고, 평소에는 흐리게 둔다.
                 if item.canReview {
@@ -40,7 +42,15 @@ struct RunRow: View {
             }
             .buttonStyle(.plain)
             if isOpen {
-                JobList(monitor: monitor, run: run)
+                VStack(alignment: .leading, spacing: 8) {
+                    JobList(monitor: monitor, run: run)
+                    Divider()
+                    Button(action: hide) {
+                        Label("이 줄기 안 보기", systemImage: "eye.slash")
+                    }
+                    .buttonStyle(.borderless).font(.callout)
+                    .help("같은 레포, 워크플로, 브랜치, PR 여부의 실행과 알림을 숨깁니다 (⇧⌘K)")
+                }
                     .padding(10)
                     .background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 8))
                     .padding(.leading, 24).padding(.top, 8)
@@ -55,6 +65,10 @@ struct RunRow: View {
             }
         }
         .onHover { hovering = $0 }
+        .contextMenu {
+            if item.canReview { Button(reviewLabel, action: review) }
+            Button("이 줄기 안 보기", action: hide)
+        }
     }
 
     private var summary: some View {

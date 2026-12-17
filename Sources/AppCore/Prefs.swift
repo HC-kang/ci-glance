@@ -19,6 +19,28 @@ struct Prefs: Codable, Equatable {
     var quiet = QuietHours()
     var reviews: [String: Date] = [:]
 
+    struct HiddenLine: Codable, Equatable, Identifiable {
+        let line: Status.Line
+        let workflow: String
+        var id: Status.Line { line }
+        var title: String { "\(line.repo) / \(line.branch)" }
+        var subtitle: String { "\(workflow) (\(line.isPullRequest ? "PR" : "PR 외"))" }
+    }
+    private(set) var hiddenByOwner: [String: [HiddenLine]] = [:]
+    var hidden: [HiddenLine] { hiddenByOwner[owner.lowercased()] ?? [] }
+    var hiddenKeys: Set<Status.Line> { Set(hidden.map(\.line)) }
+
+    mutating func hide(_ run: Run) {
+        let line = Status.Line(run)
+        guard !owner.isEmpty, !hiddenKeys.contains(line) else { return }
+        hiddenByOwner[owner.lowercased(), default: []].insert(.init(line: line, workflow: run.workflow), at: 0)
+    }
+
+    mutating func restore(_ line: Status.Line) {
+        let rest = hidden.filter { $0.line != line }
+        hiddenByOwner[owner.lowercased()] = rest.isEmpty ? nil : rest
+    }
+
     mutating func pruneReviews(at now: Date) {
         let cutoff = now.addingTimeInterval(-31 * 86_400)
         reviews = reviews.filter { $0.value > cutoff }

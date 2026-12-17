@@ -367,5 +367,20 @@ func monitorTests() async {
     runs = [runJSON(342, "failure").replacingOccurrences(of: #""login":"dana""#, with: #""login":"noah""#)]
     await cycle()
     equal("내 실행만 볼 때는 남의 실패를 알리지 않는다", alerts, [])
+    monitor.prefs.mineOnly = false
+    let hidden = monitor.items[0].run
+    monitor.prefs.hide(hidden)
+    runs = [runJSON(343, "failure", at: clock)]
+    await cycle()
+    equal("숨긴 줄기의 새 실패는 알리지 않는다", alerts, [])
+    equal("숨긴 실패만 남으면 성공으로 표시하지 않는다", monitor.glance.badge.mark, .hidden)
+    equal("설정에 숨긴 줄기가 남는다", Prefs.load(defaults).hidden.count, 1)
+    monitor.prefs.restore(Status.Line(hidden))
+    await cycle()
+    equal("복원해도 기존 실패를 알리지 않는다", alerts, [])
+    equal("복원하면 실패 수에 다시 들어간다", monitor.glance.badge.count, 1)
+    runs = [runJSON(344, "failure", at: clock)]
+    await cycle()
+    equal("복원 뒤 새 실패는 알린다", alerts, ["실패: orchard-api"])
     check("저장된 설정에 토큰이 없다", !"\(defaults.dictionaryRepresentation())".contains("secret-token"))
 }

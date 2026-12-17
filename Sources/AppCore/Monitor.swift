@@ -113,8 +113,9 @@ final class Monitor: ObservableObject {
         let runs = watched.values.filter(isPicked).flatMap(\.runs)
         var jobs: [Int: [Job]] = [:]
         for run in runs { jobs[run.id] = deployJobs[RunKey(run)] }
+        let hidden = prefs.hiddenKeys
         return Status.items(runs, jobs: jobs, rule: prefs.deployRule, reviews: prefs.reviews)
-            .filter { filter.accepts($0.run) }
+            .filter { filter.accepts($0.run) && (hidden.isEmpty || !hidden.contains(Status.Line($0.run))) }
     }
 
     /// 확인한 실행도 남겨서 지난 실행의 잡을 읽는 범위가 바뀌지 않게 한다.
@@ -170,7 +171,7 @@ final class Monitor: ObservableObject {
 
     var glance: Glance {
         Glance(summary: Status.Summary(items), configured: prefs.isConfigured, lost: isLost, loading: isLoading,
-               unsureRepos: unsureRepos.count)
+               unsureRepos: unsureRepos.count).withHidden(prefs.hidden.count)
     }
 
     private func isPicked(_ state: Watched) -> Bool { prefs.repos.isEmpty || prefs.repos.contains(state.repo.name) }
@@ -443,8 +444,10 @@ final class Monitor: ObservableObject {
     }
 
     private func announce(_ alerts: [RunAlert]) {
+        // observe는 숨긴 줄기도 갱신한다. 복원해도 예전 실패를 새로 알리지 않는다.
+        let hidden = prefs.hiddenKeys
         let filter = RunFilter(branches: prefs.branches, mineOnly: prefs.mineOnly, login: login)
-        let wanted = alerts.filter { filter.accepts($0.run) }
+        let wanted = alerts.filter { filter.accepts($0.run) && (hidden.isEmpty || !hidden.contains(Status.Line($0.run))) }
         guard prefs.notify, !wanted.isEmpty, !prefs.quiet.contains(now()) else { return }
         onAlert(wanted)
     }

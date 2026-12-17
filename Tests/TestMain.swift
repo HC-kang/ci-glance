@@ -9,6 +9,7 @@ struct TestMain {
         runListTests()
         priorityTests()
         reviewTests()
+        hiddenTests()
         alertTests()
         scheduleTests()
         parsingTests()
