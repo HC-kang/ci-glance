@@ -60,7 +60,7 @@ struct RunRow: View {
 
     /// 이 레포만 새로 확인하지 못했으면 언제의 정보인지 보인다.
     private var staleTime: String? {
-        guard let state = monitor.watched[run.repo], state.failures > 0, let time = state.checkedAt else { return nil }
+        guard let state = monitor.watched[run.repo], state.failures > 0 || monitor.isUnsure(state), let time = state.checkedAt else { return nil }
         return "\(Format.time(time)) 기준"
     }
 
@@ -84,7 +84,7 @@ private struct JobList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            switch monitor.details[run.id] {
+            switch monitor.details[Monitor.RunKey(run)] {
             case let .loaded(jobs):
                 if jobs.isEmpty { Text("잡이 없습니다").foregroundColor(.secondary) }
                 ForEach(jobs) { job($0) }

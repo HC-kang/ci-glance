@@ -9,9 +9,9 @@ struct ListView: View {
     enum Picking { case repos, branches }
 
     var body: some View {
-        let items = monitor.items
+        let items = monitor.shownItems
         VStack(spacing: 0) {
-            header(Status.Summary(items))
+            header
             if monitor.prefs.isConfigured {
                 notices
                 filters
@@ -32,7 +32,7 @@ struct ListView: View {
 
     // MARK: - 머리
 
-    private func header(_ summary: Status.Summary) -> some View {
+    private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(monitor.glance.text).font(.headline)
@@ -59,10 +59,14 @@ struct ListView: View {
         }
         if monitor.ssoPartial { Notice(text: "SSO 승인을 받지 않아 빠진 레포가 있습니다.") }
         let denied = monitor.deniedRepos
-        if !denied.isEmpty {
-            Notice(text: "레포 \(denied.count)개는 볼 권한이 없습니다: \(denied.prefix(3).joined(separator: ", "))\(denied.count > 3 ? " 등" : "")")
-                .help(denied.joined(separator: "\n"))
-        }
+        if !denied.isEmpty { repoNotice("볼 권한이 없는 레포", denied) }
+        let unsure = monitor.unsureRepos.filter { !denied.contains($0) }
+        if !unsure.isEmpty, !monitor.isLost { repoNotice("새로 확인하지 못한 레포", unsure) }
+    }
+
+    private func repoNotice(_ title: String, _ names: [String]) -> some View {
+        Notice(text: "\(title) \(names.count)개: \(names.prefix(3).joined(separator: ", "))\(names.count > 3 ? " 등" : "")")
+            .help(names.joined(separator: "\n"))
     }
 
     private func act(_ action: Notice.Action) {
@@ -115,10 +119,9 @@ struct ListView: View {
             .frame(maxWidth: .infinity)
         } else {
             // 구역마다 ForEach를 나누면, 구역을 옮긴 줄이 옛 상태로 남는다. 그래서 한 목록에 제목을 끼운다.
-            let shown = Array(items.prefix(items.filter(\.needsAttention).count + 100).enumerated())
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(shown, id: \.element.id) { index, item in
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         if index == 0 || items[index - 1].needsAttention != item.needsAttention {
                             sectionTitle(item.needsAttention ? "먼저 볼 것" : "최근 실행")
                         }
@@ -170,7 +173,7 @@ extension Monitor.Trouble {
         case .token(.ghMissing):
             return ("gh를 찾지 못했습니다. 터미널에서 brew install gh로 설치하거나 설정에서 gh의 위치를 정해 주세요.", .settings)
         case .token(.ghLoggedOut):
-            return ("gh에 이 계정이 로그인돼 있지 않습니다. 터미널에서 gh auth login을 실행해 주세요.", .settings)
+            return ("gh에 이 계정이 로그인돼 있지 않습니다. 터미널에서 gh auth login을 실행해 주세요. gh 2.40 이상이 필요합니다.", .settings)
         case .token(.keychainEmpty):
             return ("저장된 토큰이 없습니다. 설정에서 토큰을 붙여 넣어 주세요.", .settings)
         case let .token(.keychainFailed(code)):

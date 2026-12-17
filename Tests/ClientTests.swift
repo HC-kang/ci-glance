@@ -30,6 +30,15 @@ final class FakeGitHub: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(code))
             return
         }
+        if let next = reply.headers["Location"].flatMap(URL.init) {
+            // 진짜 세션처럼 앞 요청의 머리말을 그대로 들고 넘어간다.
+            var moved = request
+            moved.url = next
+            client?.urlProtocol(self, wasRedirectedTo: moved, redirectResponse:
+                HTTPURLResponse(url: request.url!, statusCode: 302, httpVersion: nil, headerFields: reply.headers)!)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let response = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: nil, headerFields: reply.headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(reply.body.utf8))
@@ -42,11 +51,11 @@ final class FakeGitHub: URLProtocol {
 }
 
 func runJSON(_ number: Int, _ conclusion: String?, repo: String = "orchard-api", branch: String = "develop", at date: Date = Date(),
-             head: String? = nil) -> String {
+             attempt: Int = 1, event: String = "push", head: String? = nil) -> String {
     let time = ISO8601DateFormatter().string(from: date)
     return """
-    {"id":\(number),"run_attempt":1,"run_number":\(number),"workflow_id":7,"name":"배포","display_title":"제목","head_branch":"\(branch)",
-     "event":"push","status":"\(conclusion == nil ? "in_progress" : "completed")","conclusion":\(conclusion.map { "\"\($0)\"" } ?? "null"),
+    {"id":\(number),"run_attempt":\(attempt),"run_number":\(number),"workflow_id":7,"name":"배포","display_title":"제목","head_branch":"\(branch)",
+     "event":"\(event)","status":"\(conclusion == nil ? "in_progress" : "completed")","conclusion":\(conclusion.map { "\"\($0)\"" } ?? "null"),
      "created_at":"\(time)","run_started_at":"\(time)","updated_at":"\(time)","actor":{"login":"dana"},"triggering_actor":null,
      "html_url":"https://github.com/maple-works/\(repo)/actions/runs/\(number)",
      "repository":{"name":"\(repo)","full_name":"maple-works/\(repo)"},"head_repository":{"name":"\(repo)","full_name":"\(head ?? "maple-works/\(repo)")"}}
@@ -88,6 +97,14 @@ func clientTests() async {
     let after = await client.usage(now: Date())
     equal("304는 한도를 쓴 수에 넣지 않는다", [after.sent, after.counted], [8, 7])
 
+    FakeGitHub.reset { request in
+        request.url!.host == "api.github.com" ? .init(status: 302, headers: ["Location": "https://logs.example.net/1"]) : .init(body: "끝")
+    }
+    let text = try? await client.log(owner: "maple-works", repo: "orchard-api", job: job, step: nil)
+    equal("로그는 다른 호스트에서 받고, 그 호스트에는 토큰을 보내지 않는다",
+          [text] + FakeGitHub.seen.map { $0.value(forHTTPHeaderField: "Authorization") }, ["끝", "Bearer secret-token", nil])
+    check("소수점 초가 있는 시각도 읽는다", GitHubClient.date("2027-01-05T01:00:05.250Z") != nil && GitHubClient.date("2027-01-05T01:00:05Z") != nil)
+
     func failure(_ status: Int, _ headers: [String: String] = [:], _ body: String = "{}") -> APIError? {
         GitHubClient.failure(status: status, headers: { headers[$0] }, body: Data(body.utf8), now: t0)
     }
@@ -120,24 +137,31 @@ func clientTests() async {
 @MainActor
 func monitorTests() async {
     print("지켜보기")
-    let defaults = UserDefaults(suiteName: "ci-glance-tests-\(UUID().uuidString)")!
+    let suite = "ci-glance-tests"
+    UserDefaults.standard.removePersistentDomain(forName: suite)
+    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+    let defaults = UserDefaults(suiteName: suite)!
     var clock = Date()
     var tokens = 0, runs = [runJSON(1, "success")], mode = FakeGitHub.Reply(), alerts: [String] = []
+    /// 경로에 이 글자가 있으면 이 상태로 답한다.
+    var broken: (part: String, status: Int)?, deploy = "skipped", limit = 5000
     func serve() {
-        let body = "{\"workflow_runs\":[\(runs.joined(separator: ","))]}", mode = mode
+        let body = "{\"workflow_runs\":[\(runs.joined(separator: ","))]}", mode = mode, broken = broken, deploy = deploy
+        let rate = ["X-RateLimit-Limit": "5000", "X-RateLimit-Remaining": "\(limit)", "X-RateLimit-Reset": "\(Int(clock.timeIntervalSince1970) + 1800)"]
         FakeGitHub.reset { request in
             if mode.status != 200 || mode.error != nil { return mode }
             let path = request.url!.path
+            if let broken, path.hasSuffix(broken.part) { return .init(status: broken.status) }
             if path == "/user" { return .init(body: #"{"login":"dana"}"#) }
             if path.hasSuffix("/repos") {
                 return .init(body: #"[{"name":"orchard-api","pushed_at":"2027-01-05T00:00:00Z"},{"name":"secret-box"},{"name":"attic","archived":true}]"#)
             }
             if path.contains("secret-box") { return .init(status: 403) }
             if path.hasSuffix("/jobs") {
-                return .init(body: #"{"jobs":[{"id":1,"name":"deploy","status":"completed","conclusion":"skipped"}]}"#)
+                return .init(body: #"{"jobs":[{"id":1,"name":"deploy","status":"completed","conclusion":"\#(deploy)"}]}"#)
             }
             let tag = "\"\(body.hashValue)\""
-            return request.value(forHTTPHeaderField: "If-None-Match") == tag ? .init(status: 304) : .init(headers: ["ETag": tag], body: body)
+            return request.value(forHTTPHeaderField: "If-None-Match") == tag ? .init(status: 304, headers: rate) : .init(headers: rate.merging(["ETag": tag]) { $1 }, body: body)
         }
     }
     let monitor = Monitor(defaults: defaults, now: { clock }, token: { _ in tokens += 1; return "secret-token" }, makeClient: FakeGitHub.client)
@@ -193,14 +217,94 @@ func monitorTests() async {
     await cycle(after: 900)
     equal("한도가 풀리면 다시 본다", monitor.trouble, nil)
 
+    // 레포 하나나 API 하나만 안 되는 경우. 다른 답이 온다고 이 레포의 정보가 새것이 되지 않는다.
+    deploy = "success"
+    runs = [runJSON(10, "success")]
+    await cycle()
+    monitor.prefs.deployKeywords = "deploy"
+    equal("배포까지 확인하면 모두 성공", monitor.glance, .good)
+    broken = ("/orchard-api/actions/runs", 502)
+    for _ in 0..<4 { await cycle(after: 300) }
+    equal("실행 API만 안 되면 모두 성공이라고 하지 않는다", [monitor.glance], [.unsure(repos: 1, deploys: 0)])
+    equal("어느 레포인지 알린다", [monitor.trouble == nil ? [] : ["문제"], monitor.unsureRepos], [[], ["orchard-api"]])
+    broken = nil
+    await cycle()
+    equal("다시 답이 오면 풀린다", monitor.glance, .good)
+
+    alerts = []
+    runs = [runJSON(11, "failure")]
+    await cycle()
+    broken = ("/orchard-api/actions/runs", 404)
+    await cycle()
+    equal("404가 한 번 왔다고 실패를 지우지 않는다", monitor.glance, .busy(failed: 1, running: 0, undeployed: 0, waiting: 0))
+    broken = nil
+    runs = [runJSON(12, "success")]
+    await cycle()
+    equal("그 뒤의 회복도 알린다", alerts, ["실패: orchard-api", "다시 성공: orchard-api"])
+    broken = ("/orchard-api/actions/runs", 404)
+    for _ in 0..<4 { await cycle() }
+    equal("계속 404면 볼 수 없는 레포로 본다", [monitor.deniedRepos, monitor.glance == .lost ? ["끊김"] : []], [["orchard-api", "secret-box"], ["끊김"]])
+    broken = nil
+    await cycle(after: 3700)
+
+    broken = ("/jobs", 502)
+    runs = [runJSON(13, "success")]
+    await cycle()
+    equal("배포 잡을 읽지 못하면 모두 성공이라고 하지 않는다", monitor.glance, .unsure(repos: 0, deploys: 1))
+    broken = nil
+    limit = 600
+    await cycle()
+    await cycle()
+    equal("한도가 적게 남아도 지금 상태의 배포는 확인한다", monitor.glance, .good)
+    limit = 200
+    await cycle(after: 1200)
+    await cycle(after: 5)
+    check("한도가 5% 아래면 멈추고 알린다", { if case .limited = monitor.trouble { return FakeGitHub.seen.isEmpty } else { return false } }())
+    limit = 5000
+    await cycle(after: 1900)
+    monitor.prefs.deployKeywords = ""
+    runs = [runJSON(14, "success")]
+    await cycle()
+    equal("배포 판정을 끄면 잡을 읽지 않는다", [FakeGitHub.count("/jobs"), monitor.glance == .good ? 1 : 0], [0, 1])
+    monitor.prefs.deployKeywords = "deploy"
+
+    // 묶음이 화면에 보이는 100개보다 많은 경우.
+    runs = (200..<330).map { runJSON($0, "success", branch: "topic-\($0)") }
+    deploy = "success"
+    await cycle()
+    equal("화면에 다 보이지 않아도 지금 상태의 배포를 모두 확인한다", [monitor.glance], [.good])
+
+    // 펼쳐 둔 실행을 GitHub에서 다시 돌린 경우.
+    monitor.isListVisible = true
+    deploy = "failure"
+    runs = [runJSON(15, "failure")]
+    await cycle()
+    let first = monitor.items[0].run
+    monitor.toggle(first)
+    await cycle(after: 20)
+    deploy = "success"
+    runs = [runJSON(15, "success", attempt: 2)]
+    await cycle()
+    let again = monitor.items[0].run
+    let shown: [String?] = { if case let .loaded(jobs) = monitor.details[.init(again)] { return jobs.map(\.conclusion) } else { return [] } }()
+    equal("다시 돌린 실행에는 새 시도의 잡을 보인다", [again.attempt == 2 ? "2" : "1"] + shown, ["2", "success"])
+    monitor.isListVisible = false
+
+    tokens = 0
+    broken = ("/repos", 401)
+    for _ in 0..<10 { await cycle(after: 10) }
+    equal("/user만 되고 나머지가 401이어도 토큰을 되풀이해 읽지 않는다", [tokens, monitor.trouble == .unauthorized ? 1 : 0], [1, 1])
+    broken = nil
+    await cycle()
+
     alerts = []
     monitor.prefs.quiet = QuietHours(enabled: true, start: 0, end: 1439)
-    runs = [runJSON(3, "failure")]
+    runs = [runJSON(21, "failure")]
     await cycle()
     equal("알림을 끄는 시간대에는 보내지 않는다", alerts, [])
     monitor.prefs.quiet.enabled = false
     monitor.prefs.mineOnly = true
-    runs = [runJSON(4, "failure").replacingOccurrences(of: #""login":"dana""#, with: #""login":"noah""#)]
+    runs = [runJSON(22, "failure").replacingOccurrences(of: #""login":"dana""#, with: #""login":"noah""#)]
     await cycle()
     equal("내 실행만 볼 때는 남의 실패를 알리지 않는다", alerts, [])
     check("저장된 설정에 토큰이 없다", !"\(defaults.dictionaryRepresentation())".contains("secret-token"))

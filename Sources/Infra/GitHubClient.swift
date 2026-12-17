@@ -61,14 +61,15 @@ actor GitHubClient {
 
     /// nil이면 바뀐 것이 없다(304).
     func repos(owner: String, isUser: Bool, page number: Int, etag: String?) async throws -> Page<[Repo]>? {
-        var query = ["per_page": "100", "sort": "pushed", "page": "\(number)"]
+        // push한 순서로 받으면 쪽을 넘기는 사이에 순서가 바뀌어 빠지는 레포가 생긴다.
+        var query = ["per_page": "100", "sort": "full_name", "page": "\(number)"]
         if isUser { query["affiliation"] = "owner" }
         return try await page(isUser ? "/user/repos" : "/orgs/\(owner)/repos", query: query, etag: etag, as: [Repo].self)
     }
 
     func runs(owner: String, repo: String, etag: String?) async throws -> Page<[Run]>? {
         try await page("/repos/\(owner)/\(repo)/actions/runs",
-                       query: ["per_page": "30", "exclude_pull_requests": "true"], etag: etag, as: RunPage.self)
+                       query: ["per_page": "100", "exclude_pull_requests": "true"], etag: etag, as: RunPage.self)
             .map { Page(value: $0.value.workflowRuns, etag: $0.etag, partial: $0.partial) }
     }
 
@@ -116,7 +117,11 @@ actor GitHubClient {
         if response.statusCode == 304 { return nil }
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        decoder.dateDecodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let text = try decoder.singleValueContainer().decode(String.self)
+            guard let date = Self.date(text) else { throw APIError.badData }
+            return date
+        }
         guard let value = try? decoder.decode(type, from: data) else { throw APIError.badData }
         return Page(value: value, etag: response.value(forHTTPHeaderField: "ETag"),
                     partial: response.value(forHTTPHeaderField: "X-GitHub-SSO")?.hasPrefix("partial-results") == true)
@@ -140,6 +145,14 @@ actor GitHubClient {
         if response.statusCode == 304, etag == nil { throw APIError.badData }
         return (data, response)
     }
+
+    private static let seconds = ISO8601DateFormatter()
+    private static let fractions: ISO8601DateFormatter = {
+        let format = ISO8601DateFormatter()
+        format.formatOptions.insert(.withFractionalSeconds)
+        return format
+    }()
+    static func date(_ text: String) -> Date? { seconds.date(from: text) ?? fractions.date(from: text) }
 
     private static func rate(_ response: HTTPURLResponse) -> RateReading? {
         func number(_ name: String) -> Int? { response.value(forHTTPHeaderField: name).flatMap(Int.init) }

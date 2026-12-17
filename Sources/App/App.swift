@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
     private let popover = NSPopover()
     private var settings: NSWindow?
     private var previews: [NSWindow] = []
+    private var hasListPreview = false
     private var shown: Glance?
     private var subscriptions: Set<AnyCancellable> = []
     private let network = NWPathMonitor()
@@ -42,7 +43,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         popover.delegate = self
         popover.contentViewController = NSHostingController(rootView: list)
 
-        monitor.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.drawIcon() }.store(in: &subscriptions)
+        // 실행을 읽고 배포 잡을 읽는 사이에 그림이 깜박이지 않게 잠깐 모은다.
+        monitor.objectWillChange.debounce(for: .milliseconds(500), scheduler: RunLoop.main).sink { [weak self] in self?.drawIcon() }.store(in: &subscriptions)
         // 시간이 지나 정보가 낡는 것은 값이 바뀌지 않아도 일어난다.
         Timer.publish(every: 15, tolerance: 5, on: .main, in: .common).autoconnect()
             .sink { [weak self] _ in self?.drawIcon() }.store(in: &subscriptions)
@@ -84,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         popover.contentViewController?.view.window?.makeKey()
     }
 
-    func popoverDidClose(_ notification: Notification) { monitor.isListVisible = !previews.isEmpty }
+    func popoverDidClose(_ notification: Notification) { monitor.isListVisible = hasListPreview }
 
     func openSettings() {
         popover.performClose(nil)
@@ -107,11 +109,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
     /// 쓰던 화면을 가리지 않고 확인하고 그림을 찍을 수 있다.
     private func openPreviewIfAsked() {
         let names = ProcessInfo.processInfo.environment["CIGLANCE_WINDOW"]?.split(separator: ",") ?? []
-        if names.contains("list") { previews.append(makeWindow("CI Glance 목록", list)) }
+        hasListPreview = names.contains("list")
+        if hasListPreview { previews.append(makeWindow("CI Glance 목록", list)) }
         if names.contains("settings") {
             previews.append(makeWindow("CI Glance 설정", SettingsView(monitor: monitor, isDemo: demo != nil)))
         }
-        monitor.isListVisible = !previews.isEmpty
+        monitor.isListVisible = hasListPreview
         previews.forEach { $0.orderBack(nil) }
     }
 

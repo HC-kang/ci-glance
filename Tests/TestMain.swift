@@ -4,6 +4,7 @@ import Foundation
 @main
 struct TestMain {
     static func main() async {
+        setvbuf(stdout, nil, _IOLBF, 0)  // 시험이 멈춰도 어디까지 갔는지 보인다
         statusTests()
         alertTests()
         scheduleTests()

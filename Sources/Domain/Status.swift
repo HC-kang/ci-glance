@@ -66,12 +66,14 @@ enum Status {
     }
 
     /// 같은 줄기의 실행끼리는 가장 새것이 지금 상태다.
+    /// PR 실행도 `branch`가 PR을 낸 브랜치라서, 나누지 않으면 PR의 성공이 push의 실패를 덮는다.
     struct Line: Hashable {
         var repo: String
         var workflowID: Int
         var branch: String
+        var isPullRequest: Bool
 
-        init(_ run: Run) { (repo, workflowID, branch) = (run.repo, run.workflowID, run.branch) }
+        init(_ run: Run) { (repo, workflowID, branch, isPullRequest) = (run.repo, run.workflowID, run.branch, run.isPullRequest) }
     }
 
     struct Item: Identifiable, Equatable {
@@ -101,7 +103,7 @@ enum Status {
         return runs.map { run in
             Item(run: run, state: state(of: run, jobs: jobs[run.id], rule: rule),
                  isCurrent: current[Line(run)]?.id == run.id,
-                 deployUnknown: run.conclusion == "success" && !run.isPullRequest && jobs[run.id] == nil)
+                 deployUnknown: !rule.keywords.isEmpty && run.conclusion == "success" && !run.isPullRequest && jobs[run.id] == nil)
         }
         .sorted { a, b in
             let (x, y) = (a.needsAttention ? a.state.rank : 3, b.needsAttention ? b.state.rank : 3)
@@ -112,12 +114,13 @@ enum Status {
     }
 
     struct Summary: Equatable {
-        var failed = 0, running = 0, undeployed = 0, waiting = 0, total = 0
+        var failed = 0, running = 0, undeployed = 0, waiting = 0, deployUnknown = 0, total = 0
 
         init(_ items: [Item]) {
             running = items.filter(\.isActive).count
             for item in items where item.isCurrent {
                 total += 1
+                if item.deployUnknown { deployUnknown += 1 }
                 switch item.state {
                 case .failed: failed += 1
                 case .undeployed: undeployed += 1
@@ -146,12 +149,24 @@ struct RunFilter: Equatable {
 enum Glance: Equatable {
     case setup, lost, loading, quiet, good
     case busy(failed: Int, running: Int, undeployed: Int, waiting: Int)
+    /// 나쁜 결과는 없지만, 확인하지 못한 것이 있어 모두 성공이라고 할 수 없다.
+    case unsure(repos: Int, deploys: Int)
 
-    init(summary: Status.Summary, configured: Bool, lost: Bool, loading: Bool) {
-        if !configured { self = .setup } else if lost { self = .lost } else if summary.failed + summary.running + summary.undeployed + summary.waiting > 0 {
+    init(summary: Status.Summary, configured: Bool = true, lost: Bool = false, loading: Bool = false, unsureRepos: Int = 0) {
+        if !configured {
+            self = .setup
+        } else if lost {
+            self = .lost
+        } else if summary.failed + summary.running + summary.undeployed + summary.waiting > 0 {
             self = .busy(failed: summary.failed, running: summary.running,
                          undeployed: summary.undeployed, waiting: summary.waiting)
-        } else if loading { self = .loading } else { self = summary.total == 0 ? .quiet : .good }
+        } else if loading {
+            self = .loading
+        } else if unsureRepos + summary.deployUnknown > 0 {
+            self = .unsure(repos: unsureRepos, deploys: summary.deployUnknown)
+        } else {
+            self = summary.total == 0 ? .quiet : .good
+        }
     }
 
     var parts: [(symbol: String, count: Int?)] {
@@ -161,6 +176,7 @@ enum Glance: Equatable {
         case .loading: return [("ellipsis.circle", nil)]
         case .quiet: return [("circle.dashed", nil)]
         case .good: return [("checkmark.circle", nil)]
+        case .unsure: return [("questionmark.circle", nil)]
         case let .busy(failed, running, undeployed, waiting):
             return [("xmark.octagon.fill", failed), ("arrow.triangle.2.circlepath", running),
                     ("exclamationmark.triangle", undeployed), ("hand.raised", waiting)].filter { $0.1 > 0 }
@@ -174,6 +190,9 @@ enum Glance: Equatable {
         case .loading: return "처음 불러오는 중입니다"
         case .quiet: return "최근 실행이 없습니다"
         case .good: return "모두 성공했습니다"
+        case let .unsure(repos, deploys):
+            return [("새로 확인하지 못한 레포", repos), ("배포를 확인하지 못한 실행", deploys)]
+                .filter { $0.1 > 0 }.map { "\($0.0) \($0.1)개" }.joined(separator: ", ")
         case let .busy(failed, running, undeployed, waiting):
             return [("실패", failed), ("도는 중", running), ("배포 안 됨", undeployed), ("승인 대기", waiting)]
                 .filter { $0.1 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")

@@ -39,6 +39,8 @@ func statusTests() {
     equal("새 실행에 밀려도 아직 돌면 센다", summary([makeRun(1, nil), makeRun(2, nil, status: "queued")]).running, 2)
     equal("브랜치와 워크플로를 따로 센다",
           summary([makeRun(1, "failure"), makeRun(1, "failure", branch: "develop"), makeRun(1, "failure", workflow: 2)]).failed, 3)
+    equal("PR의 성공이 같은 브랜치의 push 실패를 덮지 않는다",
+          summary([makeRun(2, "failure", branch: "develop"), makeRun(3, "success", branch: "develop", event: "pull_request")]).failed, 1)
     equal("옛 실행을 다시 돌려 실패해도 지금 상태는 새 실행이다",
           summary([makeRun(1, "failure", attempt: 2, at: t0 + 500), makeRun(2, "success")]).failed, 0)
     equal("나중에 배포하면 앞의 배포 안 됨은 세지 않는다",
@@ -66,14 +68,19 @@ func statusTests() {
     func glance(_ s: Status.Summary, configured: Bool = true, lost: Bool = false, loading: Bool = false) -> Glance {
         Glance(summary: s, configured: configured, lost: lost, loading: loading)
     }
+    let checked = summary([main], jobs: [main.id: [makeJob("deploy", "success")]])
     equal("실패와 도는 중을 함께 보인다", glance(some).text, "실패 1, 도는 중 1")
     equal("연결이 끊기면 앞 결과를 내세우지 않는다", glance(good, lost: true), .lost)
     equal("다 불러오기 전에는 모두 성공이라고 하지 않는다", glance(good, loading: true), .loading)
-    equal("모두 성공", glance(good), .good)
+    equal("모두 성공", glance(checked), .good)
+    equal("배포를 확인하지 못했으면 모두 성공이라고 하지 않는다", glance(good), .unsure(repos: 0, deploys: 1))
+    equal("확인하지 못한 레포가 있으면 모두 성공이라고 하지 않는다", Glance(summary: checked, unsureRepos: 2), .unsure(repos: 2, deploys: 0))
+    let off = DeployRule(keywords: [], manualBranches: [])
+    equal("배포 판정을 끄면 배포를 확인하지 않아도 된다", Glance(summary: .init(Status.items([main], jobs: [:], rule: off))), .good)
     equal("실행이 없으면 성공이라고 하지 않는다", glance(none), .quiet)
-    let symbols = [glance(none, configured: false), .lost, .loading, .quiet, .good].flatMap { $0.parts.map(\.symbol) }
+    let symbols = [glance(none, configured: false), .lost, .loading, .quiet, .good, .unsure(repos: 1, deploys: 0)].flatMap { $0.parts.map(\.symbol) }
         + Glance.busy(failed: 1, running: 1, undeployed: 1, waiting: 1).parts.map(\.symbol)
-    equal("상태마다 그림이 다르다", Set(symbols).count, 9)
+    equal("상태마다 그림이 다르다", Set(symbols).count, 10)
 }
 
 func alertTests() {
@@ -96,6 +103,8 @@ func alertTests() {
     equal("다시 돌려서 성공하면 회복을 알린다", feed([[bad2], [makeRun(2, "success", attempt: 2)]]), [[], ["회복 2"]])
     equal("켠 뒤에 생긴 브랜치의 실패는 알린다", feed([[ok1], [makeRun(1, "failure", branch: "feature/map"), ok1]]), [[], ["실패 1"]])
     equal("다른 브랜치의 성공은 회복이 아니다", feed([[bad2], [makeRun(9, "success", branch: "develop"), bad2]]), [[], []])
+    equal("PR의 성공은 push 실패의 회복이 아니다",
+          feed([[ok1], [bad2, ok1], [makeRun(3, "success", event: "pull_request"), bad2, ok1]]), [[], ["실패 2"], []])
     equal("실행이 없던 레포의 첫 실패는 알린다", feed([[], [bad2]]), [[], ["실패 2"]])
     var memory = AlertMemory()
     _ = memory.observe(repo: "orchard-api", runs: [ok1])
