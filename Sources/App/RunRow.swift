@@ -4,6 +4,7 @@ struct RunRow: View {
     @ObservedObject var monitor: Monitor
     var item: Status.Item
     var openLink: (URL) -> Void
+    var selected: Bool
     var select: () -> Void
     @State private var hovering = false
 
@@ -22,6 +23,18 @@ struct RunRow: View {
                     .help("\(run.title)\nGitHub에서 실행 열기").disabled(run.url == nil)
                     .accessibilityLabel(spoken)
                     .accessibilityHint("GitHub 실행 페이지를 엽니다")
+                    .accessibilityActions {
+                        if item.canReview { Button(reviewLabel, action: review) }
+                    }
+                if item.canReview && (hovering || selected || isOpen) {
+                    Button(action: review) {
+                        Image(systemName: item.reviewed ? "arrow.uturn.backward" : "eye")
+                            .font(.callout.weight(.semibold)).frame(width: 26, height: 26)
+                            .background(Color.primary.opacity(0.08), in: Circle())
+                    }
+                    .help("\(reviewLabel) (⌘K)")
+                    .accessibilityLabel("\(run.repo), \(run.branch), \(reviewLabel)")
+                }
             }
             .buttonStyle(.plain)
             if isOpen {
@@ -44,7 +57,7 @@ struct RunRow: View {
 
     private var summary: some View {
         HStack(spacing: 10) {
-            StatusGlyph(state: item.state, current: item.isCurrent || item.isActive)
+            StatusGlyph(state: item.state, current: !item.reviewed && (item.isCurrent || item.isActive))
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(run.repo).fontWeight(.semibold).lineLimit(1).layoutPriority(1)
@@ -66,7 +79,17 @@ struct RunRow: View {
         .contentShape(Rectangle())
     }
 
-    private var stateText: String { item.deployUnknown ? "\(item.state.label), 배포 확인 전" : item.state.label }
+    private var reviewLabel: String { item.reviewed ? "확인함 되돌리기" : "확인함으로 표시" }
+
+    private func review() {
+        select()
+        monitor.toggleReview(item)
+    }
+
+    private var stateText: String {
+        if item.reviewed { return "\(item.state.label), 확인함" }
+        return item.deployUnknown ? "\(item.state.label), 배포 확인 전" : item.state.label
+    }
 
     /// 이 레포만 새로 확인하지 못했으면 언제의 정보인지 보인다.
     private var staleTime: String? {

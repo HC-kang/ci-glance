@@ -8,6 +8,7 @@ struct TestMain {
         statusTests()
         runListTests()
         priorityTests()
+        reviewTests()
         alertTests()
         scheduleTests()
         parsingTests()

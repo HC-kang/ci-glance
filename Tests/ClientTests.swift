@@ -181,9 +181,12 @@ func monitorTests() async {
     equal("이미 있던 실패로는 알리지 않는다", alerts, [])
     equal("보관된 레포는 빼고, 권한 없는 레포는 따로 알린다", [monitor.repoNames, monitor.deniedRepos], [["orchard-api", "secret-box", "tide-web"], ["secret-box"]])
 
+    monitor.toggleReview(monitor.items[0])
+    equal("실패를 확인하면 설정에 남는다", Prefs.load(defaults).reviews["1:1"], clock)
+    equal("확인한 뒤 새 실패가 없으면 확인함만 보인다", monitor.glance.text, "새로 볼 것이 없습니다, 확인함 1")
     runs = [runJSON(2, "success"), runJSON(1, "failure")]
     await cycle()
-    equal("다시 성공하면 알린다", alerts, ["다시 성공: orchard-api"])
+    equal("확인한 실패가 다시 성공해도 알린다", alerts, ["다시 성공: orchard-api"])
     equal("성공했지만 배포하지 않은 실행을 구분한다", monitor.glance, .busy(failed: 0, running: 0, undeployed: 1, waiting: 0))
     await cycle()
     equal("끝난 실행의 잡은 한 번만 읽는다", FakeGitHub.count("/jobs"), 0)

@@ -73,3 +73,54 @@ func priorityTests() {
     let open = RunList(items, expanded: [.more])
     equal("펼치면 첫 숨은 줄로 이동한다", open.move(from: .group(.more), by: 1), .run(items[5].id))
 }
+
+@MainActor
+func reviewTests() {
+    let suite = "test-review-\(UUID())"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let demo = Monitor(defaults: defaults, demo: true)
+    demo.show(Demo("crowded"))
+    let original = Set(demo.shownItems.map(\.id))
+    let failure = demo.items[0], missing = demo.items.first { $0.state == .undeployed }!
+    demo.toggleReview(failure)
+    demo.toggleReview(missing)
+    let reviewed = demo.items.filter(\.reviewed)
+    equal("실패와 배포 안 됨만 확인한다", reviewed.map(\.state), [.failed, .undeployed])
+    equal("확인한 항목만 있으면 확인한 수를 합친다", Glance(summary: .init(reviewed)).text, "새로 볼 것이 없습니다, 확인함 2")
+    equal("확인한 실행을 제외하고 센다", demo.glance.text, "도는 중 17, 확인함 2")
+    equal("확인한 실패는 메뉴 막대 수에서 뺀다", demo.glance.badge.count, 17)
+    equal("확인해도 잡을 읽는 범위가 같다", Set(demo.shownItems.map(\.id)), original)
+    check("데모는 설정에 저장하지 않는다", defaults.data(forKey: "prefs") == nil)
+    demo.toggleReview(demo.items.first { $0.id == failure.id }!)
+    equal("되돌리면 실패가 맨 앞으로 돌아온다", demo.items.first, failure)
+    demo.toggleReview(demo.items.first { $0.isActive }!)
+    equal("도는 실행은 확인할 수 없다", demo.prefs.reviews.count, 1)
+
+    let bad = makeRun(1, "failure", at: t0)
+    var prefs = Prefs()
+    prefs.reviews[bad.reviewKey] = t0
+    func items(_ runs: [Run]) -> [Status.Item] {
+        Status.items(runs, jobs: [:], rule: prefs.deployRule, reviews: prefs.reviews)
+    }
+    let only = Status.Summary(items([bad]))
+    let glance = Glance(summary: only)
+    equal("확인한 실패를 성공으로 표시하지 않는다", glance.text, "새로 볼 것이 없습니다, 확인함 1")
+    equal("확인함 그림은 성공과 다르다", glance.badge.mark, .reviewed)
+    equal("연결이 끊겨도 확인한 수를 남긴다", Glance(summary: only, lost: true).text, "새 정보를 받지 못하고 있습니다, 확인함 1")
+    equal("일부 레포를 확인하지 못하면 물음표를 유지한다", Glance(summary: only, unsureRepos: 1).badge.mark, .unsure)
+    let next = items([bad, makeRun(2, "failure")])
+    check("새 실패를 먼저 보인다", next[0].needsAttention && !next[1].canReview)
+    check("다시 돌린 시도는 따로 센다", items([makeRun(1, "failure", attempt: 2)])[0].needsAttention)
+    check("승인 대기는 확인할 수 없다", !items([makeRun(3, nil, status: "waiting")])[0].canReview)
+    let long = items([bad] + (2...103).map { makeRun($0, "success", branch: "other", at: t0 + Double($0)) })
+    equal("100개 밖의 확인한 실행도 시간순으로 남긴다", RunList.visible(long).last?.id, bad.id)
+    equal("확인한 실행은 100개를 차지하지 않는다", RunList.visible(long).count, 101)
+    let old = Data(#"{"account":"demo","owner":"space","notify":false,"windowDays":10}"#.utf8)
+    equal("옛 설정을 읽으면 다른 값을 유지한다", Prefs.decode(old), Prefs(account: "demo", owner: "space", windowDays: 10, notify: false))
+    prefs.reviews["2:1"] = t0 + 1
+    prefs.save(defaults)
+    let restored = Monitor(defaults: defaults, now: { t0 + 31 * 86400 })
+    equal("31일이 지난 기록만 지운다", restored.prefs.reviews, ["2:1": t0 + 1])
+    equal("다시 켜도 삭제한 기록이 돌아오지 않는다", Prefs.load(defaults), restored.prefs)
+}

@@ -43,9 +43,20 @@ struct RunList {
     var recentStart: Key?
     let omitted: Int
 
+    // 확인한 실행은 최근 100개 밖에 있어도 시간순으로 남겨 두어야 되돌릴 수 있다.
+    static func visible(_ items: [Status.Item]) -> [Status.Item] {
+        var remaining = historyLimit
+        return items.filter { item in
+            if item.needsAttention || item.reviewed { return true }
+            guard remaining > 0 else { return false }
+            remaining -= 1
+            return true
+        }
+    }
+
     init(_ items: [Status.Item], expanded: Set<Group>) {
         let attention = items.prefix(while: \.needsAttention)
-        let history = items.dropFirst(attention.count).prefix(Self.historyLimit)
+        let history = Self.visible(items).dropFirst(attention.count)
         omitted = items.count - attention.count - history.count
         let priority = attention.filter { !$0.isActive }
         rows = priority.prefix(5).map(Row.run)

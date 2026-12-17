@@ -42,13 +42,18 @@ struct ListView: View {
 
     // MARK: - 머리
 
+    private func headline(_ glance: Glance) -> Glance {
+        if case let .reviewed(_, .some(other)) = glance, case .busy = other { return other }
+        return glance
+    }
+
     private var header: some View {
         HStack(spacing: 10) {
             Image(nsImage: NSApp.applicationIconImage).resizable()
                 .frame(width: 42, height: 42).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 let glance = monitor.glance
-                if case let .busy(failed, running, undeployed, waiting, unsure) = glance {
+                if case let .busy(failed, running, undeployed, waiting, unsure) = headline(glance) {
                     let amber = scheme == .light ? Color(red: 0.68, green: 0.32, blue: 0.02) : .orange
                     let counts: [(String, Int, Color)] = [
                         ("실패", failed, scheme == .light ? Color(red: 0.76, green: 0.13, blue: 0.18) : .red),
@@ -70,7 +75,7 @@ struct ListView: View {
                                 }
                             }
                         }
-                        Text(glance.text).font(.headline).fixedSize(horizontal: false, vertical: true)
+                        Text(headline(glance).text).font(.headline).fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityElement(children: .ignore).accessibilityLabel(glance.text)
                     .accessibilityAddTraits(.isHeader)
@@ -80,6 +85,10 @@ struct ListView: View {
                 }
                 if monitor.prefs.isConfigured {
                     HStack(spacing: 6) {
+                        if case let .reviewed(count, .some(other)) = glance, case .busy = other {
+                            Text("확인함 \(count)").fixedSize().accessibilityHidden(true)
+                            Divider().frame(height: 10)
+                        }
                         Text(monitor.prefs.owner).lineLimit(1).truncationMode(.middle)
                         Text("레포 \(monitor.pickedCount)개").fixedSize()
                         if let time = monitor.infoTime {
@@ -216,7 +225,7 @@ struct ListView: View {
                                     .accessibilityLabel("\(title) \(count)개")
                                     .accessibilityValue(open ? "펼쳐짐" : "접힘")
                                 case let .run(item):
-                                    RunRow(monitor: monitor, item: item, openLink: openLink) { selection = row.id }
+                                    RunRow(monitor: monitor, item: item, openLink: openLink, selected: selection == row.id) { selection = row.id }
                                 }
                             }
                             .background(selection == row.id ? Color.accentColor.opacity(0.16) : .clear)
@@ -225,14 +234,17 @@ struct ListView: View {
                             .accessibilityAddTraits(selection == row.id ? .isSelected : [])
                         }
                         if model.omitted > 0 {
-                            sectionTitle("지난 실행 중 최근 \(RunList.historyLimit)개만 표시했습니다. \(model.omitted)개는 생략했습니다.")
+                            sectionTitle("확인한 실행 외에 최근 \(RunList.historyLimit)개를 표시했습니다. \(model.omitted)개는 생략했습니다.")
                         }
                     }
                     .padding(.vertical, 4)
                 }
                 .background(Color.primary.opacity(0.028))
                 .onChange(of: selection) { if let key = $0 { proxy.scrollTo(key) } }
-                .background(keys(model))
+                .onChange(of: monitor.prefs.reviews) { _ in
+                    if let key = selection { proxy.scrollTo(key, anchor: .center) }
+                }
+                .background(keys)
             }
             .opacity(monitor.isLost ? 0.75 : 1)
         }
@@ -242,14 +254,22 @@ struct ListView: View {
         if !expanded.insert(group).inserted { expanded.remove(group) }
     }
 
+    // SwiftUI가 단축키의 클로저를 재사용해도 이동한 줄과 펼친 묶음을 기준으로 찾는다.
+    private var keyboardList: RunList { RunList(monitor.items, expanded: expanded) }
+
     // macOS 13에서도 키보드 탐색 설정과 관계없이 목록 안에서 동작한다.
-    private func keys(_ model: RunList) -> some View {
+    private var keys: some View {
         HStack {
-            Button("다음 실행") { selection = model.move(from: selection, by: 1) }.keyboardShortcut(.downArrow, modifiers: [])
-            Button("이전 실행") { selection = model.move(from: selection, by: -1) }.keyboardShortcut(.upArrow, modifiers: [])
+            Button("확인함 전환") {
+                if case let .run(item) = keyboardList.rows.first(where: { $0.id == selection }) {
+                    monitor.toggleReview(item)
+                }
+            }.keyboardShortcut("k", modifiers: .command)
+            Button("다음 실행") { selection = keyboardList.move(from: selection, by: 1) }.keyboardShortcut(.downArrow, modifiers: [])
+            Button("이전 실행") { selection = keyboardList.move(from: selection, by: -1) }.keyboardShortcut(.upArrow, modifiers: [])
             ForEach([KeyEquivalent.rightArrow, .leftArrow, .space, .return], id: \.character) { key in
                 Button("목록 조작") {
-                    guard let row = model.rows.first(where: { $0.id == selection }) else { return }
+                    guard let row = keyboardList.rows.first(where: { $0.id == selection }) else { return }
                     switch row {
                     case let .group(group, _):
                         if shouldToggle(key, open: expanded.contains(group)) { toggle(group) }
@@ -290,11 +310,11 @@ struct ListView: View {
     private func footer(hasItems: Bool) -> some View {
         HStack {
             if picking == nil && monitor.prefs.isConfigured && hasItems {
-                ForEach(["↑↓", "Space", "Return"], id: \.self) { key in
+                ForEach([("↑↓", "이동"), ("Space", "펼치기"), ("Return", "열기"), ("⌘K", "확인함")], id: \.0) { key, action in
                     Text(key).font(.system(size: 10, weight: .medium, design: .rounded))
                         .padding(.horizontal, 5).padding(.vertical, 2)
                         .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 4))
-                    Text(key == "↑↓" ? "이동" : key == "Space" ? "펼치기" : "열기")
+                    Text(action)
                 }
             }
             Spacer()
