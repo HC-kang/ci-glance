@@ -85,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         guard let button = item.button else { return }
         if popover.isShown { return popover.performClose(nil) }
         monitor.isListVisible = true
-        popover.contentViewController = NSHostingController(rootView: list)
+        popover.contentViewController = NSHostingController(rootView: AnyView(list))
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }
@@ -93,12 +93,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     func popoverDidClose(_ notification: Notification) {
         guard !popover.isShown else { return }
         // 닫힌 화면이 다음 확인 때마다 목록을 다시 그리지 않게 한다.
+        clearContent(popover.contentViewController)
         popover.contentViewController = nil
         monitor.isListVisible = hasListPreview
     }
 
+    // AppKit이 창을 보관해도 닫은 목록의 관찰자와 행은 남기지 않는다.
+    private func clearContent(_ controller: NSViewController?) {
+        guard let host = controller as? NSHostingController<AnyView> else { return }
+        host.rootView = AnyView(EmptyView())
+        host.view.layoutSubtreeIfNeeded()
+    }
+
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
+        clearContent(window.contentViewController)
+        window.contentViewController = nil
         if window === settings { settings = nil }
         if hasListPreview && window === previews.first {
             hasListPreview = false
@@ -117,7 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private func makeWindow(_ title: String, _ view: some View) -> NSWindow {
-        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        let window = NSWindow(contentViewController: NSHostingController(rootView: AnyView(view)))
         window.delegate = self
         window.title = title
         window.styleMask = [.titled, .closable]
