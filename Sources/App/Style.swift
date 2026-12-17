@@ -58,30 +58,3 @@ enum Format {
         Calendar.current.isDateInToday(date) ? clock.string(from: date) : day.string(from: date)
     }
 }
-
-/// 메뉴 막대에 그릴 그림. 메뉴 막대 색에 맞게 바뀌도록 한 색으로 그린다.
-enum GlanceImage {
-    static func draw(_ parts: [(symbol: String, count: Int?)]) -> NSImage {
-        let font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-        let text: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.black]
-        let pieces: [(NSImage, NSString)] = parts.compactMap { part in
-            NSImage(systemSymbolName: part.symbol, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
-                .map { ($0, (part.count.map(String.init) ?? "") as NSString) }
-        }
-        let widths = pieces.map { $0.0.size.width + ($0.1.length > 0 ? 2 + $0.1.size(withAttributes: text).width : 0) }
-        let width = widths.reduce(0, +) + CGFloat(max(0, pieces.count - 1)) * 6
-        let image = NSImage(size: NSSize(width: ceil(width), height: 18), flipped: false) { _ in
-            var x: CGFloat = 0
-            for ((symbol, count), width) in zip(pieces, widths) {
-                symbol.draw(at: NSPoint(x: x, y: (18 - symbol.size.height) / 2), from: .zero, operation: .sourceOver, fraction: 1)
-                let size = count.size(withAttributes: text)
-                count.draw(at: NSPoint(x: x + symbol.size.width + 2, y: (18 - size.height) / 2), withAttributes: text)
-                x += width + 6
-            }
-            return true
-        }
-        image.isTemplate = true
-        return image
-    }
-}

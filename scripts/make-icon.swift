@@ -1,6 +1,6 @@
 // 앱 아이콘을 그려 Sources/Resources/AppIcon.icns로 쓴다.
 // 레포 루트에서 실행한다: swift scripts/make-icon.swift
-// 그림: 세 줄의 실행이 길이가 다르게 나아가고, 끝에 성공, 실패, 도는 중 표시가 있다.
+// 열린 C와 체크 표시를 겹친다.
 import AppKit
 
 func color(_ hex: Int, _ alpha: CGFloat = 1) -> CGColor {
@@ -12,25 +12,22 @@ func draw(_ size: Int) -> Data {
                         space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
     ctx.scaleBy(x: CGFloat(size) / 1024, y: CGFloat(size) / 1024)
     let body = CGPath(roundedRect: CGRect(x: 100, y: 100, width: 824, height: 824), cornerWidth: 185, cornerHeight: 185, transform: nil)
-    ctx.addPath(body); ctx.setFillColor(color(0xF4EFE4)); ctx.fillPath()
+    let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+                              colors: [color(0x1745B2), color(0x087C91)] as CFArray, locations: nil)!
+    ctx.saveGState()
+    ctx.addPath(body); ctx.clip()
+    ctx.drawLinearGradient(gradient, start: CGPoint(x: 280, y: 100), end: CGPoint(x: 740, y: 924), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+    ctx.restoreGState()
     ctx.setLineCap(.round); ctx.setLineJoin(.round)
-    for (y, end, hex) in [(700, 610, 0x2E7D6B), (512, 470, 0xC2452D), (324, 350, 0x3B5B92)] as [(CGFloat, CGFloat, Int)] {
-        ctx.setLineWidth(64); ctx.setStrokeColor(color(hex, 0.18))
-        ctx.move(to: CGPoint(x: 240, y: y)); ctx.addLine(to: CGPoint(x: 784, y: y)); ctx.strokePath()
-        ctx.setStrokeColor(color(hex))
-        ctx.move(to: CGPoint(x: 240, y: y)); ctx.addLine(to: CGPoint(x: end, y: y)); ctx.strokePath()
-        ctx.setFillColor(color(hex)); ctx.fillEllipse(in: CGRect(x: end + 34, y: y - 72, width: 144, height: 144))
-        ctx.setLineWidth(22); ctx.setStrokeColor(color(0xF4EFE4))
-        let x = end + 106
-        switch hex {
-        case 0x2E7D6B: ctx.addLines(between: [CGPoint(x: x - 34, y: y), CGPoint(x: x - 8, y: y - 28), CGPoint(x: x + 36, y: y + 30)])
-        case 0xC2452D:
-            ctx.addLines(between: [CGPoint(x: x - 28, y: y - 28), CGPoint(x: x + 28, y: y + 28)])
-            ctx.move(to: CGPoint(x: x - 28, y: y + 28)); ctx.addLine(to: CGPoint(x: x + 28, y: y - 28))
-        default: ctx.addArc(center: CGPoint(x: x, y: y), radius: 34, startAngle: 0.6, endAngle: 5.4, clockwise: false)
-        }
-        ctx.strokePath()
-    }
+    ctx.setStrokeColor(color(0xFFFFFF))
+    ctx.setLineWidth(88)
+    let center = CGPoint(x: 485, y: 512)
+    ctx.addArc(center: center, radius: 260, startAngle: 0.88, endAngle: 2 * .pi - 0.88, clockwise: false)
+    ctx.strokePath()
+    ctx.setStrokeColor(color(0x9BFFE2))
+    ctx.setLineWidth(89)
+    ctx.addLines(between: [CGPoint(x: 445, y: 525), CGPoint(x: 548, y: 419), CGPoint(x: 793, y: 674)])
+    ctx.strokePath()
     return NSBitmapImageRep(cgImage: ctx.makeImage()!).representation(using: .png, properties: [:])!
 }
 

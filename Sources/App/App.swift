@@ -75,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNU
         let glance = monitor.glance
         guard glance != shown, let button = item.button else { return }
         shown = glance
-        button.image = GlanceImage.draw(glance.parts)
+        button.image = GlanceImage.draw(glance)
         button.toolTip = "CI Glance: \(glance.text)"
         button.setAccessibilityLabel("CI Glance, \(glance.text)")
     }
