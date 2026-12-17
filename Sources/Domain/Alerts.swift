@@ -19,11 +19,14 @@ enum RunAlert: Equatable {
 struct AlertMemory {
     private struct Seen { var run: Run; var failed: Bool }
     private var lines: [Status.Line: Seen] = [:]
-    private var known: Set<String> = []
+    /// 레포를 처음 본 시각.
+    private var known: [String: Date] = [:]
 
     /// 레포를 처음 본 때의 결과는 기억만 하고 알리지 않는다.
-    mutating func observe(repo: String, runs: [Run]) -> [RunAlert] {
-        let first = known.insert(repo).inserted
+    mutating func observe(repo: String, runs: [Run], now: Date) -> [RunAlert] {
+        let first = known[repo] == nil
+        let since = known[repo] ?? now
+        known[repo] = since
         var latest: [Status.Line: Run] = [:]
         for run in runs where run.conclusion == "success" || RunState.failures.contains(run.conclusion ?? "") {
             let line = Status.Line(run)
@@ -36,7 +39,8 @@ struct AlertMemory {
             if let before, !Status.isNewer(run, than: before.run) { continue }
             let failed = run.conclusion != "success"
             lines[line] = Seen(run: run, failed: failed)
-            if first { continue }
+            // 누가 실행을 지우면 오래된 실행이 목록에 새로 올라온다. GitHub과 이 맥의 시계 차이로 한 시간을 봐준다.
+            if first || run.updatedAt < since.addingTimeInterval(-3600) { continue }
             if failed { alerts.append(.failed(run)) } else if before?.failed == true { alerts.append(.recovered(run)) }
         }
         return alerts.sorted { $0.run.updatedAt < $1.run.updatedAt }
@@ -44,7 +48,7 @@ struct AlertMemory {
 
     /// 지켜보기를 그만둔 레포를 잊는다. 다시 고르면 처음 본 것으로 친다.
     mutating func forget(repo: String) {
-        known.remove(repo)
+        known[repo] = nil
         lines = lines.filter { $0.key.repo != repo }
     }
 }

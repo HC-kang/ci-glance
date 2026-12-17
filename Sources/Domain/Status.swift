@@ -148,7 +148,7 @@ struct RunFilter: Equatable {
 /// 메뉴 막대에 보일 것. 색이 아니라 모양과 수로 나눈다.
 enum Glance: Equatable {
     case setup, lost, loading, quiet, good
-    case busy(failed: Int, running: Int, undeployed: Int, waiting: Int)
+    case busy(failed: Int, running: Int, undeployed: Int, waiting: Int, unsure: Int = 0)
     /// 나쁜 결과는 없지만, 확인하지 못한 것이 있어 모두 성공이라고 할 수 없다.
     case unsure(repos: Int, deploys: Int)
 
@@ -159,7 +159,7 @@ enum Glance: Equatable {
             self = .lost
         } else if summary.failed + summary.running + summary.undeployed + summary.waiting > 0 {
             self = .busy(failed: summary.failed, running: summary.running,
-                         undeployed: summary.undeployed, waiting: summary.waiting)
+                         undeployed: summary.undeployed, waiting: summary.waiting, unsure: unsureRepos)
         } else if loading {
             self = .loading
         } else if unsureRepos + summary.deployUnknown > 0 {
@@ -177,9 +177,10 @@ enum Glance: Equatable {
         case .quiet: return [("circle.dashed", nil)]
         case .good: return [("checkmark.circle", nil)]
         case .unsure: return [("questionmark.circle", nil)]
-        case let .busy(failed, running, undeployed, waiting):
+        case let .busy(failed, running, undeployed, waiting, unsure):
             return [("xmark.octagon.fill", failed), ("arrow.triangle.2.circlepath", running),
-                    ("exclamationmark.triangle", undeployed), ("hand.raised", waiting)].filter { $0.1 > 0 }
+                    ("exclamationmark.triangle", undeployed), ("hand.raised", waiting),
+                    ("questionmark.circle", unsure)].filter { $0.1 > 0 }
         }
     }
 
@@ -193,8 +194,9 @@ enum Glance: Equatable {
         case let .unsure(repos, deploys):
             return [("새로 확인하지 못한 레포", repos), ("배포를 확인하지 못한 실행", deploys)]
                 .filter { $0.1 > 0 }.map { "\($0.0) \($0.1)개" }.joined(separator: ", ")
-        case let .busy(failed, running, undeployed, waiting):
-            return [("실패", failed), ("도는 중", running), ("배포 안 됨", undeployed), ("승인 대기", waiting)]
+        case let .busy(failed, running, undeployed, waiting, unsure):
+            return [("실패", failed), ("도는 중", running), ("배포 안 됨", undeployed), ("승인 대기", waiting),
+                    ("확인 못 한 레포", unsure)]
                 .filter { $0.1 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
         }
     }

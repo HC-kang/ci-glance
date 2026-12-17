@@ -16,16 +16,22 @@ final class Monitor: ObservableObject {
         /// 마지막으로 시도한 시각과 성공한 시각.
         var triedAt: Date?
         var checkedAt: Date?
+        /// 마지막으로 성공했을 때 정한 다음 확인까지의 초.
+        var interval: TimeInterval = 0
+        /// 이어진 5xx와, 이어진 403이나 404의 수.
         var failures = 0
-        var denied = false
+        var denials = 0
+        var denied: Bool { denials >= 3 }
     }
 
     enum JobsState: Equatable { case loading, loaded([Job]), failed }
     /// 다시 돌린 실행은 `id`가 같으므로 시도까지 함께 본다.
+    /// 도는 중에 읽은 잡에는 나중에 생긴 잡이 없으므로, 끝난 뒤에 다시 읽게 끝났는지도 넣는다.
     struct RunKey: Hashable {
         var id: Int
         var attempt: Int
-        init(_ run: Run) { (id, attempt) = (run.id, run.attempt) }
+        var isCompleted: Bool
+        init(_ run: Run) { (id, attempt, isCompleted) = (run.id, run.attempt, run.isCompleted) }
     }
     enum LogState: Equatable { case loading, text(String), failed(String) }
 
@@ -117,7 +123,7 @@ final class Monitor: ObservableObject {
     /// 지금 보이는 것을 새 정보로 믿으면 안 되는가.
     var isLost: Bool {
         let picked = watched.values.filter(isPicked)
-        if !picked.isEmpty, picked.allSatisfy(\.denied) { return true }
+        if !picked.isEmpty, picked.allSatisfy({ $0.denied || isUnsure($0) }) { return true }
         switch trouble {
         case .token, .unauthorized, .sso, .ownerDenied: return true
         case .offline, .server, .limited: return lastContact.map { now().timeIntervalSince($0) > 60 } ?? true
@@ -126,7 +132,7 @@ final class Monitor: ObservableObject {
     }
 
     var isLoading: Bool {
-        !listLoaded || watched.values.contains { isPicked($0) && $0.checkedAt == nil && $0.failures == 0 && !$0.denied }
+        !listLoaded || watched.values.contains { isPicked($0) && $0.checkedAt == nil && $0.failures + $0.denials == 0 }
     }
 
     /// 다시 볼 때가 한참 지났는데 새로 확인하지 못한 레포. 다른 레포의 답이 와도 이 레포의 정보는 낡았다.
@@ -134,11 +140,18 @@ final class Monitor: ObservableObject {
 
     func isUnsure(_ state: Watched) -> Bool {
         guard isPicked(state) else { return false }
-        guard let checked = state.checkedAt else { return state.failures > 0 && !state.denied }
+        guard let checked = state.checkedAt else { return state.failures + state.denials > 0 && !state.denied }
         if state.denied { return true }
-        let interval = Schedule.tier(pushedAt: state.repo.pushedAt, runs: state.runs, now: now()).rawValue
         let factor = Schedule.slowdown(usage.rate, now: now()) ?? 4
-        return now().timeIntervalSince(checked) > interval * factor * 1.5 + 120
+        let limit = state.failures >= 3 ? 150 : state.interval * factor * 1.5 + 120
+        return now().timeIntervalSince(checked) > limit
+    }
+
+    /// 지금 보이는 실행이 언제의 정보인가.
+    var infoTime: Date? { isLost ? watched.values.compactMap(\.checkedAt).max() : lastContact }
+
+    private func interval(_ state: Watched) -> TimeInterval {
+        Schedule.tier(pushedAt: state.repo.pushedAt, runs: state.runs, now: now()).rawValue
     }
 
     var glance: Glance {
@@ -339,12 +352,12 @@ final class Monitor: ObservableObject {
         guard isPicked(state) else { return false }
         guard let tried = state.triedAt else { return true }
         let interval: TimeInterval
-        if state.denied {
-            interval = 3600
+        if state.denials > 0 {
+            interval = Schedule.denied(count: state.denials)
         } else if state.failures > 0 {
             interval = Schedule.backoff(failures: state.failures)
         } else {
-            interval = Schedule.tier(pushedAt: state.repo.pushedAt, runs: state.runs, now: now()).rawValue
+            interval = self.interval(state)
         }
         return now().timeIntervalSince(tried) >= interval * factor
     }
@@ -384,24 +397,24 @@ final class Monitor: ObservableObject {
             contact()
             state.checkedAt = now()
             state.failures = 0
-            state.denied = false
+            state.denials = 0
             if let page {
                 state.runs = page.value
                 state.etag = page.etag
             }
+            state.interval = interval(state)
             watched[name] = state
-            if page != nil { announce(memory.observe(repo: name, runs: state.runs)) }
+            if page != nil { announce(memory.observe(repo: name, runs: state.runs, now: now())) }
         case let .failure(error):
             switch error {
             case APIError.denied:
-                // 이 레포만 볼 수 없다. 나머지는 계속 본다. 잘 보이던 레포면 잠깐의 오류일 수 있어 세 번까지 본다.
+                // 이 레포만 볼 수 없다. 나머지는 계속 본다. 잠깐의 오류일 수 있어 세 번까지는 앞 결과를 남긴다.
+                // 알림 기억은 지우지 않는다. 다시 보일 때 그 사이의 실패를 알려야 한다.
                 contact()
-                state.failures += 1
-                if state.checkedAt == nil || state.failures >= 3 {
-                    state.denied = true
+                state.denials += 1
+                if state.denied {
                     state.runs = []
                     state.etag = nil
-                    memory.forget(repo: name)
                 }
                 watched[name] = state
             case APIError.server, APIError.badData:
@@ -430,6 +443,7 @@ final class Monitor: ObservableObject {
         deployJobs = deployJobs.filter { live.contains($0.key) }
         deployFailures = deployFailures.filter { live.contains($0.key) }
         // 아이콘이 세는 지금 상태의 실행은 모두 읽는다. 지난 실행은 목록에 보일 때만 읽는다.
+        // 한 순환에 30개만 읽어 실행 확인과 알림이 밀리지 않게 한다. 남은 것은 다음 순환에 읽는다.
         let history = try await slowdown(client) <= 2 && isListVisible
         let shown = history ? Set(shownItems.map(\.id)) : []
         let wanted = items.filter { item in
@@ -437,7 +451,7 @@ final class Monitor: ObservableObject {
                 && (deployFailures[RunKey(item.run)].map { now().timeIntervalSince($0) > 300 } ?? true)
         }
         .sorted { ($0.isCurrent ? 1 : 0, $0.run.startedAt) > ($1.isCurrent ? 1 : 0, $1.run.startedAt) }
-        .map(\.run)
+        .prefix(30).map(\.run)
         for start in stride(from: 0, to: wanted.count, by: 6) {
             _ = try await slowdown(client)
             try await withThrowingTaskGroup(of: (Run, Result<[Job], Error>).self) { group in
@@ -478,9 +492,16 @@ final class Monitor: ObservableObject {
     private func loadJobs(_ run: Run, _ client: GitHubClient) async {
         let generation = generation, key = RunKey(run)
         if details[key] == nil || details[key] == .failed { details[key] = .loading }
-        let jobs = try? await client.jobs(owner: prefs.owner, repo: run.repo, run: run.id)
+        let state: JobsState?
+        do {
+            state = .loaded(try await client.jobs(owner: prefs.owner, repo: run.repo, run: run.id))
+        } catch APIError.cancelled {
+            state = nil  // 다음 순환이 다시 읽는다.
+        } catch {
+            state = .failed
+        }
         guard generation == self.generation else { return }
-        if let jobs { details[key] = .loaded(jobs) } else if details[key] == .loading { details[key] = .failed }
+        if case .loaded = state { details[key] = state } else if details[key] == .loading { details[key] = state }
     }
 
     private var detailsTriedAt = Date.distantPast

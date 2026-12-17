@@ -154,9 +154,10 @@ func monitorTests() async {
             if let broken, path.hasSuffix(broken.part) { return .init(status: broken.status) }
             if path == "/user" { return .init(body: #"{"login":"dana"}"#) }
             if path.hasSuffix("/repos") {
-                return .init(body: #"[{"name":"orchard-api","pushed_at":"2027-01-05T00:00:00Z"},{"name":"secret-box"},{"name":"attic","archived":true}]"#)
+                return .init(body: #"[{"name":"orchard-api","pushed_at":"2027-01-05T00:00:00Z"},{"name":"secret-box"},{"name":"tide-web"},{"name":"attic","archived":true}]"#)
             }
             if path.contains("secret-box") { return .init(status: 403) }
+            if path.contains("tide-web") { return .init(body: #"{"workflow_runs":[]}"#) }
             if path.hasSuffix("/jobs") {
                 return .init(body: #"{"jobs":[{"id":1,"name":"deploy","status":"completed","conclusion":"\#(deploy)"}]}"#)
             }
@@ -173,9 +174,12 @@ func monitorTests() async {
 
     runs = [runJSON(1, "failure")]
     await cycle(after: 0)
+    equal("볼 수 없는 레포가 있으면 실패와 함께 알린다", monitor.glance, .busy(failed: 1, running: 0, undeployed: 0, waiting: 0, unsure: 1))
+    await cycle(after: 60)
+    await cycle(after: 60)
     equal("실패 하나를 보인다", monitor.glance, .busy(failed: 1, running: 0, undeployed: 0, waiting: 0))
     equal("이미 있던 실패로는 알리지 않는다", alerts, [])
-    equal("보관된 레포는 빼고, 권한 없는 레포는 따로 알린다", [monitor.repoNames, monitor.deniedRepos], [["orchard-api", "secret-box"], ["secret-box"]])
+    equal("보관된 레포는 빼고, 권한 없는 레포는 따로 알린다", [monitor.repoNames, monitor.deniedRepos], [["orchard-api", "secret-box", "tide-web"], ["secret-box"]])
 
     runs = [runJSON(2, "success"), runJSON(1, "failure")]
     await cycle()
@@ -235,20 +239,29 @@ func monitorTests() async {
     runs = [runJSON(11, "failure")]
     await cycle()
     broken = ("/orchard-api/actions/runs", 404)
-    await cycle()
+    await cycle(after: 60)
     equal("404가 한 번 왔다고 실패를 지우지 않는다", monitor.glance, .busy(failed: 1, running: 0, undeployed: 0, waiting: 0))
     broken = nil
     runs = [runJSON(12, "success")]
     await cycle()
     equal("그 뒤의 회복도 알린다", alerts, ["실패: orchard-api", "다시 성공: orchard-api"])
+    broken = ("/orchard-api/actions/runs", 502)
+    await cycle()
+    await cycle()
     broken = ("/orchard-api/actions/runs", 404)
-    for _ in 0..<4 { await cycle() }
-    equal("계속 404면 볼 수 없는 레포로 본다", [monitor.deniedRepos, monitor.glance == .lost ? ["끊김"] : []], [["orchard-api", "secret-box"], ["끊김"]])
+    await cycle()
+    equal("502 뒤의 404 한 번은 거부가 아니다", monitor.deniedRepos, ["secret-box"])
+    for _ in 0..<3 { await cycle() }
+    equal("계속 404면 볼 수 없는 레포로 본다", monitor.deniedRepos, ["orchard-api", "secret-box"])
+    equal("보이던 레포가 안 보이면 모두 성공이라고 하지 않는다", monitor.glance, .unsure(repos: 1, deploys: 0))
     broken = nil
-    await cycle(after: 3700)
+    alerts = []
+    runs = [runJSON(13, "failure")]
+    await cycle()
+    equal("다시 보이면 그 사이의 실패를 알린다", alerts, ["실패: orchard-api"])
 
     broken = ("/jobs", 502)
-    runs = [runJSON(13, "success")]
+    runs = [runJSON(14, "success")]
     await cycle()
     equal("배포 잡을 읽지 못하면 모두 성공이라고 하지 않는다", monitor.glance, .unsure(repos: 0, deploys: 1))
     broken = nil
@@ -263,7 +276,7 @@ func monitorTests() async {
     limit = 5000
     await cycle(after: 1900)
     monitor.prefs.deployKeywords = ""
-    runs = [runJSON(14, "success")]
+    runs = [runJSON(15, "success")]
     await cycle()
     equal("배포 판정을 끄면 잡을 읽지 않는다", [FakeGitHub.count("/jobs"), monitor.glance == .good ? 1 : 0], [0, 1])
     monitor.prefs.deployKeywords = "deploy"
@@ -271,7 +284,9 @@ func monitorTests() async {
     // 묶음이 화면에 보이는 100개보다 많은 경우.
     runs = (200..<330).map { runJSON($0, "success", branch: "topic-\($0)") }
     deploy = "success"
+    for _ in 0..<5 { await cycle(after: 5) }
     await cycle()
+    for _ in 0..<5 { await cycle(after: 5) }
     equal("화면에 다 보이지 않아도 지금 상태의 배포를 모두 확인한다", [monitor.glance], [.good])
 
     // 펼쳐 둔 실행을 GitHub에서 다시 돌린 경우.
@@ -288,6 +303,26 @@ func monitorTests() async {
     let again = monitor.items[0].run
     let shown: [String?] = { if case let .loaded(jobs) = monitor.details[.init(again)] { return jobs.map(\.conclusion) } else { return [] } }()
     equal("다시 돌린 실행에는 새 시도의 잡을 보인다", [again.attempt == 2 ? "2" : "1"] + shown, ["2", "success"])
+    // 도는 실행이 있는 레포의 실행 API만 안 되는 경우.
+    runs = [runJSON(331, nil)]
+    await cycle()
+    broken = ("/orchard-api/actions/runs", 502)
+    for _ in 0..<4 { await cycle(after: 60) }
+    equal("도는 중이 낡았으면 확인하지 못했다고 함께 알린다", monitor.glance, .busy(failed: 0, running: 1, undeployed: 0, waiting: 0, unsure: 1))
+    broken = ("/actions/runs", 502)
+    for _ in 0..<4 { await cycle(after: 1200) }
+    equal("모든 레포를 새로 확인하지 못하면 끊긴 것으로 본다", monitor.glance, .lost)
+    broken = nil
+    await cycle()
+    // 도는 중에 읽은 잡은 끝난 뒤에 다시 읽는다.
+    monitor.toggle(monitor.items[0].run)
+    await cycle(after: 20)
+    runs = [runJSON(331, "failure")]
+    deploy = "failure"
+    await cycle()
+    let ended = monitor.items[0].run
+    let final: [String?] = { if case let .loaded(jobs) = monitor.details[.init(ended)] { return jobs.map(\.conclusion) } else { return [] } }()
+    equal("끝난 실행의 잡을 다시 읽는다", final, ["failure"])
     monitor.isListVisible = false
 
     tokens = 0
@@ -299,12 +334,12 @@ func monitorTests() async {
 
     alerts = []
     monitor.prefs.quiet = QuietHours(enabled: true, start: 0, end: 1439)
-    runs = [runJSON(21, "failure")]
+    runs = [runJSON(341, "failure")]
     await cycle()
     equal("알림을 끄는 시간대에는 보내지 않는다", alerts, [])
     monitor.prefs.quiet.enabled = false
     monitor.prefs.mineOnly = true
-    runs = [runJSON(22, "failure").replacingOccurrences(of: #""login":"dana""#, with: #""login":"noah""#)]
+    runs = [runJSON(342, "failure").replacingOccurrences(of: #""login":"dana""#, with: #""login":"noah""#)]
     await cycle()
     equal("내 실행만 볼 때는 남의 실패를 알리지 않는다", alerts, [])
     check("저장된 설정에 토큰이 없다", !"\(defaults.dictionaryRepresentation())".contains("secret-token"))

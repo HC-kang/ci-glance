@@ -36,6 +36,9 @@ enum Schedule {
         }
     }
 
+    /// 403이나 404가 이어질 때. 세 번까지는 잠깐의 오류로 보고, 그 뒤로 차츰 드물게 본다.
+    static func denied(count: Int) -> TimeInterval { count < 3 ? 60 : count < 6 ? 300 : 3600 }
+
     /// 실패가 이어지면 5초부터 두 배씩 늘려 2분까지 기다린다.
     static func backoff(failures: Int) -> TimeInterval { min(120, 5 * pow(2, Double(min(failures, 6) - 1))) }
 }

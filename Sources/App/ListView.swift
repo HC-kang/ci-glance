@@ -36,7 +36,7 @@ struct ListView: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(monitor.glance.text).font(.headline)
-                if let time = monitor.lastContact {
+                if let time = monitor.infoTime {
                     Text(monitor.isLost ? "아래 목록은 \(Format.time(time))의 정보입니다" : "\(Format.time(time))에 확인했습니다")
                         .font(.caption).foregroundColor(monitor.isLost ? .primary : .secondary)
                 }

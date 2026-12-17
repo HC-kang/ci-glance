@@ -76,6 +76,7 @@ func statusTests() {
     equal("배포를 확인하지 못했으면 모두 성공이라고 하지 않는다", glance(good), .unsure(repos: 0, deploys: 1))
     equal("확인하지 못한 레포가 있으면 모두 성공이라고 하지 않는다", Glance(summary: checked, unsureRepos: 2), .unsure(repos: 2, deploys: 0))
     let off = DeployRule(keywords: [], manualBranches: [])
+    equal("실패가 있어도 확인하지 못한 레포를 함께 알린다", Glance(summary: some, unsureRepos: 1).text, "실패 1, 도는 중 1, 확인 못 한 레포 1")
     equal("배포 판정을 끄면 배포를 확인하지 않아도 된다", Glance(summary: .init(Status.items([main], jobs: [:], rule: off))), .good)
     equal("실행이 없으면 성공이라고 하지 않는다", glance(none), .quiet)
     let symbols = [glance(none, configured: false), .lost, .loading, .quiet, .good, .unsure(repos: 1, deploys: 0)].flatMap { $0.parts.map(\.symbol) }
@@ -87,7 +88,7 @@ func alertTests() {
     print("알림 조건")
     func feed(_ steps: [[Run]]) -> [[String]] {
         var memory = AlertMemory()
-        return steps.map { memory.observe(repo: "orchard-api", runs: $0).map { alert in
+        return steps.map { memory.observe(repo: "orchard-api", runs: $0, now: t0).map { alert in
             if case .failed = alert { return "실패 \(alert.run.number)" } else { return "회복 \(alert.run.number)" }
         } }
     }
@@ -105,11 +106,13 @@ func alertTests() {
     equal("다른 브랜치의 성공은 회복이 아니다", feed([[bad2], [makeRun(9, "success", branch: "develop"), bad2]]), [[], []])
     equal("PR의 성공은 push 실패의 회복이 아니다",
           feed([[ok1], [bad2, ok1], [makeRun(3, "success", event: "pull_request"), bad2, ok1]]), [[], ["실패 2"], []])
+    equal("실행을 지워서 올라온 옛 실패는 알리지 않는다",
+          feed([[ok1], [ok1, makeRun(1, "failure", branch: "old", at: t0 - 20 * 86_400)]]), [[], []])
     equal("실행이 없던 레포의 첫 실패는 알린다", feed([[], [bad2]]), [[], ["실패 2"]])
     var memory = AlertMemory()
-    _ = memory.observe(repo: "orchard-api", runs: [ok1])
+    _ = memory.observe(repo: "orchard-api", runs: [ok1], now: t0)
     memory.forget(repo: "orchard-api")
-    equal("다시 고른 레포는 처음 본 것으로 친다", memory.observe(repo: "orchard-api", runs: [bad2]), [])
+    equal("다시 고른 레포는 처음 본 것으로 친다", memory.observe(repo: "orchard-api", runs: [bad2], now: t0), [])
 
     print("알림을 끄는 시간대")
     var seoul = Calendar(identifier: .gregorian)
@@ -142,6 +145,7 @@ func scheduleTests() {
     }
     equal("남은 한도에 따라 늘린다", [slow(4000), slow(1400), slow(700), slow(200)], [1, 2, 4, nil])
     equal("풀릴 시각이 지났으면 늘리지 않는다", slow(0, reset: -1), 1)
+    equal("볼 수 없는 레포는 차츰 드물게 본다", [1, 2, 3, 5, 6].map(Schedule.denied), [60, 60, 300, 300, 3600])
     equal("실패가 이어지면 2분까지 늘린다", (1...7).map(Schedule.backoff), [5, 10, 20, 40, 80, 120, 120])
 
     // 가장 나쁜 경우: 레포 35개가 한 시간 내내 바쁘고 모든 응답이 한도를 쓴다.
