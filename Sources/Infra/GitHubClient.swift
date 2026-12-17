@@ -96,9 +96,12 @@ actor GitHubClient {
 
     func usage(now: Date) -> Usage {
         calls.removeAll { now.timeIntervalSince($0.at) >= 3600 }
-        let live = rates.values.filter { $0.reset > now }
-        return Usage(sent: calls.count, counted: calls.filter(\.counted).count,
-                     rate: live.min { $0.remaining * $1.limit < $1.remaining * $0.limit })
+        return Usage(sent: calls.count, counted: calls.lazy.filter(\.counted).count, rate: rate(now: now))
+    }
+
+    // 각 요청 앞에서는 한도만 본다. 지난 한 시간의 요청 수는 화면을 갱신할 때만 센다.
+    func rate(now: Date) -> RateReading? {
+        rates.values.lazy.filter { $0.reset > now }.min { $0.remaining * $1.limit < $1.remaining * $0.limit }
     }
 
     // MARK: - 요청

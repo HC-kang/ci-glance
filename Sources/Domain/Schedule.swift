@@ -13,15 +13,22 @@ enum Schedule {
 
     static let repoListInterval: TimeInterval = 60
 
-    static func tier(pushedAt: Date?, runs: [Run], now: Date) -> Tier {
-        let pushed = pushedAt.map(now.timeIntervalSince) ?? .infinity
-        // 승인을 기다리거나 며칠째 멈춘 실행이 레포를 계속 자주 보게 만들면 안 된다.
-        let active = runs.contains {
-            !$0.isCompleted && $0.status != "waiting" && now.timeIntervalSince($0.startedAt) < 2 * 3600
+    /// 실행이 바뀔 때만 시각을 모은다. 시간 경계와 push 시각은 조회할 때마다 판단한다.
+    struct Activity {
+        private let updated: Date?
+        private let active: Date?
+
+        init(_ runs: [Run]) {
+            updated = runs.lazy.map(\.updatedAt).max()
+            active = runs.lazy.filter { !$0.isCompleted && $0.status != "waiting" }.map(\.startedAt).max()
         }
-        if active || pushed < 600 { return .hot }
-        guard let last = runs.lazy.map(\.updatedAt).max() else { return pushed < 86_400 ? .cold : .idle }
-        return min(pushed, now.timeIntervalSince(last)) < 86_400 ? .warm : .cold
+
+        func tier(pushedAt: Date?, now: Date) -> Tier {
+            let pushed = pushedAt.map(now.timeIntervalSince) ?? .infinity
+            if pushed < 600 || active.map(now.timeIntervalSince) ?? .infinity < 7200 { return .hot }
+            guard let updated else { return pushed < 86_400 ? .cold : .idle }
+            return min(pushed, now.timeIntervalSince(updated)) < 86_400 ? .warm : .cold
+        }
     }
 
     /// 남은 한도에 따라 간격에 곱할 수. nil이면 한도가 풀릴 때까지 멈춘다.

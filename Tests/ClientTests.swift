@@ -97,6 +97,10 @@ func clientTests() async {
     equal("조건부 요청에는 ETag를 보낸다", FakeGitHub.seen[3].value(forHTTPHeaderField: "If-None-Match"), "W/\"a\"")
     equal("실행을 읽는다", page?.value.map(\.branch), ["develop", "noah:main"])
     let usage = await client.usage(now: Date())
+    let currentRate = await client.rate(now: Date())
+    equal("요청 직전과 화면의 호출 한도가 같다", currentRate, usage.rate)
+    let expiredRate = await client.rate(now: Date(timeIntervalSince1970: 4000000000))
+    equal("한도 초기화 시각부터는 이전 한도를 쓰지 않는다", expiredRate, nil)
     equal("여러 한도 통 중 가장 적게 남은 것을 본다", usage.rate?.remaining, 1200)
 
     FakeGitHub.reset { _ in .init(status: 304) }

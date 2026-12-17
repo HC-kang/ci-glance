@@ -5,17 +5,13 @@ import SwiftUI
 import UserNotifications
 
 @main
-struct CIGlanceApp: App {
-    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-
-    var body: some Scene {
-        // 창은 AppDelegate가 연다. 이 장면은 붙여 넣기 같은 편집 단축키가 든 기본 메뉴를 위해 둔다.
-        Settings { EmptyView() }
-            .commands {
-                CommandGroup(replacing: .appSettings) {
-                    Button("설정") { delegate.openSettings() }.keyboardShortcut(",")
-                }
-            }
+@MainActor
+enum CIGlanceApp {
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
     }
 }
 
@@ -35,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        installCommands()
         if let demo { monitor.show(Demo(demo)) }
 
         item.button?.target = self
@@ -57,6 +54,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             monitor.start()
         }
         openPreviewIfAsked()
+    }
+
+    // 목록이나 설정을 열기 전에는 SwiftUI 장면을 만들지 않는다.
+    private func installCommands() {
+        let menu = NSMenu()
+        let app = NSMenu()
+        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = app
+        app.addItem(withTitle: "설정…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        app.addItem(withTitle: "CI Glance 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let edit = NSMenu(title: "편집")
+        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = edit
+        for (name, action, key) in [("실행 취소", "undo:", "z"), ("다시 실행", "redo:", "Z"),
+                                    ("오려두기", "cut:", "x"), ("복사", "copy:", "c"),
+                                    ("붙여넣기", "paste:", "v"), ("모두 선택", "selectAll:", "a")] {
+            edit.addItem(withTitle: name, action: Selector(action), keyEquivalent: key)
+        }
+        NSApp.mainMenu = menu
     }
 
     private var list: ListView {
@@ -103,6 +117,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         guard let host = controller as? NSHostingController<AnyView> else { return }
         host.rootView = AnyView(EmptyView())
         host.view.layoutSubtreeIfNeeded()
+        // 창과 뷰를 놓은 다음에만 사용하지 않는 할당 페이지를 반환한다.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, !self.monitor.isListVisible, self.settings == nil else { return }
+            malloc_zone_pressure_relief(nil, 0)
+        }
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -117,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         previews.removeAll { $0 === window }
     }
 
-    func openSettings() {
+    @objc func openSettings() {
         popover.performClose(nil)
         let window = settings ?? makeWindow("CI Glance 설정", SettingsView(monitor: monitor, isDemo: demo != nil))
         settings = window

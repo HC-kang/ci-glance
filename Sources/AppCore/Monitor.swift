@@ -11,7 +11,8 @@ final class Monitor: ObservableObject {
 
     struct Watched {
         var repo: Repo
-        var runs: [Run] = []
+        private(set) var activity = Schedule.Activity([])
+        var runs: [Run] = [] { didSet { activity = Schedule.Activity(runs) } }
         var etag: String?
         /// 마지막으로 시도한 시각과 성공한 시각.
         var triedAt: Date?
@@ -180,7 +181,7 @@ final class Monitor: ObservableObject {
     var infoTime: Date? { isLost ? watched.values.compactMap(\.checkedAt).max() : lastContact }
 
     private func interval(_ state: Watched) -> TimeInterval {
-        Schedule.tier(pushedAt: state.repo.pushedAt, runs: state.runs, now: now()).rawValue
+        state.activity.tier(pushedAt: state.repo.pushedAt, now: now()).rawValue
     }
 
     var glance: Glance {
@@ -340,7 +341,7 @@ final class Monitor: ObservableObject {
 
     /// 한도가 거의 찼으면 응답 머리말이 풀린다고 한 때까지 멈춘다.
     private func slowdown(_ client: GitHubClient) async throws -> Double {
-        let rate = await client.usage(now: now()).rate
+        let rate = await client.rate(now: now())
         guard let factor = Schedule.slowdown(rate, now: now()) else {
             throw APIError.limited(until: rate?.reset ?? now().addingTimeInterval(60))
         }
