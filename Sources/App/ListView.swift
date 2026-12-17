@@ -4,12 +4,14 @@ struct ListView: View {
     @ObservedObject var monitor: Monitor
     var openSettings: () -> Void
     var openLink: (URL) -> Void
+    @State private var expanded: Set<RunList.Group> = []
+    @State private var selection: RunList.Key?
     @State private var picking: Picking?
 
     enum Picking { case repos, branches }
 
     var body: some View {
-        let items = monitor.shownItems
+        let items = monitor.items
         VStack(spacing: 0) {
             header
             if monitor.prefs.isConfigured {
@@ -118,20 +120,83 @@ struct ListView: View {
             }
             .frame(maxWidth: .infinity)
         } else {
-            // 구역마다 ForEach를 나누면, 구역을 옮긴 줄이 옛 상태로 남는다. 그래서 한 목록에 제목을 끼운다.
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                        if index == 0 || items[index - 1].needsAttention != item.needsAttention {
-                            sectionTitle(item.needsAttention ? "먼저 볼 것" : "최근 실행")
+            let model = RunList(items, expanded: expanded)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(model.rows) { row in
+                            VStack(alignment: .leading, spacing: 0) {
+                                if row.id == model.recentStart {
+                                    sectionTitle("최근 실행")
+                                } else if row.id == model.rows.first?.id {
+                                    sectionTitle("먼저 볼 것")
+                                }
+                                switch row {
+                                case let .group(group, count):
+                                    let open = expanded.contains(group)
+                                    Button {
+                                        selection = row.id
+                                        toggle(group)
+                                    } label: {
+                                        HStack {
+                                            Image(systemName: open ? "chevron.down" : "chevron.right")
+                                                .imageScale(.small).frame(width: 18)
+                                            Text(group.rawValue)
+                                            Spacer()
+                                            Text("\(count)개").monospacedDigit()
+                                        }
+                                        .padding(9).contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("\(group.rawValue) \(count)개 \(open ? "접기" : "펼치기")")
+                                case let .run(item):
+                                    RunRow(monitor: monitor, item: item, openLink: openLink) { selection = row.id }
+                                }
+                            }
+                            .background(selection == row.id ? Color.accentColor.opacity(0.16) : .clear)
+                            .accessibilityAddTraits(selection == row.id ? .isSelected : [])
                         }
-                        RunRow(monitor: monitor, item: item, openLink: openLink)
+                        if model.omitted > 0 {
+                            sectionTitle("지난 실행 중 최근 \(RunList.historyLimit)개만 표시했습니다. \(model.omitted)개는 생략했습니다.")
+                        }
                     }
+                    .padding(.vertical, 4)
                 }
-                .padding(.vertical, 4)
+                .onChange(of: selection) { if let key = $0 { proxy.scrollTo(key) } }
+                .background(keys(model))
             }
-            .opacity(monitor.isLost ? 0.55 : 1)
+            .opacity(monitor.isLost ? 0.75 : 1)
         }
+    }
+
+    private func toggle(_ group: RunList.Group) {
+        if !expanded.insert(group).inserted { expanded.remove(group) }
+    }
+
+    // macOS 13에서도 키보드 탐색 설정과 관계없이 목록 안에서 동작한다.
+    private func keys(_ model: RunList) -> some View {
+        HStack {
+            Button("다음 실행") { selection = model.move(from: selection, by: 1) }.keyboardShortcut(.downArrow, modifiers: [])
+            Button("이전 실행") { selection = model.move(from: selection, by: -1) }.keyboardShortcut(.upArrow, modifiers: [])
+            ForEach([KeyEquivalent.rightArrow, .leftArrow, .space, .return], id: \.character) { key in
+                Button("목록 조작") {
+                    guard let row = model.rows.first(where: { $0.id == selection }) else { return }
+                    selection = row.id
+                    switch row {
+                    case let .group(group, _):
+                        if shouldToggle(key, open: expanded.contains(group)) { toggle(group) }
+                    case let .run(item):
+                        if key.character == KeyEquivalent.return.character { item.run.url.map(openLink) }
+                        else if shouldToggle(key, open: monitor.expanded.contains(item.id)) { monitor.toggle(item.run) }
+                    }
+                }.keyboardShortcut(key, modifiers: [])
+            }
+        }
+        .frame(width: 0, height: 0).clipped().opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private func shouldToggle(_ key: KeyEquivalent, open: Bool) -> Bool {
+        key.character == KeyEquivalent.space.character || key.character == KeyEquivalent.return.character || key.character == (open ? KeyEquivalent.leftArrow : .rightArrow).character
     }
 
     private func sectionTitle(_ title: String) -> some View {
@@ -158,6 +223,9 @@ struct ListView: View {
                 Text("\(monitor.prefs.owner), 레포 \(monitor.pickedCount)개").lineLimit(1)
             }
             Spacer()
+            if picking == nil && monitor.prefs.isConfigured {
+                Text("↑↓ 이동   Space 펼치기   Return 열기")
+            }
             Button("끝내기") { NSApp.terminate(nil) }.buttonStyle(.borderless)
         }
         .font(.caption).foregroundColor(.secondary)

@@ -106,7 +106,7 @@ final class Monitor: ObservableObject {
     /// 화면에 보이는 만큼. 먼저 볼 것은 모두, 나머지는 100개까지 보인다.
     var shownItems: [Status.Item] {
         let items = items
-        return Array(items.prefix(items.filter(\.needsAttention).count + 100))
+        return Array(items.prefix(items.filter(\.needsAttention).count + RunList.historyLimit))
     }
 
     var repoNames: [String] { watched.keys.sorted() }
@@ -567,7 +567,7 @@ final class Monitor: ObservableObject {
         usage = demo.usage
         listLoaded = true
         // 잡 보기도 한 화면에 보이게 실패한 실행을 펼쳐 둔다.
-        guard demo.trouble == nil, let run = items.first(where: { $0.state == .failed })?.run else { return }
+        guard demo.expandFailure, let run = items.first(where: { $0.state == .failed })?.run else { return }
         expanded = [run.id]
         demo.jobs[run.id]?.filter { !$0.failedSteps.isEmpty }.forEach { logs[$0.id] = .text(Demo.log) }
     }

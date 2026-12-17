@@ -1,0 +1,45 @@
+import ServiceManagement
+import SwiftUI
+
+struct LoginItem: View {
+    let isDemo: Bool
+    @State private var status: SMAppService.Status = .notRegistered
+    @State private var failed = false
+    @State private var changing = false
+
+    var body: some View {
+        Section("시작") {
+            Toggle("로그인할 때 CI Glance 열기", isOn: Binding(
+                get: { status == .enabled || status == .requiresApproval },
+                set: change))
+                .disabled(isDemo || changing)
+            if status == .requiresApproval {
+                Button("시스템 설정에서 로그인 항목 승인하기") { SMAppService.openSystemSettingsLoginItems() }
+            }
+            if failed || status == .notFound {
+                Text("로그인 항목을 바꾸지 못했습니다. 앱 위치와 시스템 설정의 로그인 항목을 확인해 주세요.")
+                    .font(.callout)
+            }
+        }
+        .onAppear { refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
+    }
+
+    private func refresh() {
+        if !isDemo { status = SMAppService.mainApp.status }
+    }
+
+    private func change(_ enabled: Bool) {
+        guard !isDemo, !changing else { return }
+        changing = true
+        Task { @MainActor in
+            do {
+                if enabled { try SMAppService.mainApp.register() }
+                else { try await SMAppService.mainApp.unregister() }
+                failed = false
+            } catch { failed = true }
+            refresh()
+            changing = false
+        }
+    }
+}

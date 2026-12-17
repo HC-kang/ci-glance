@@ -1,0 +1,62 @@
+import Foundation
+
+extension Run {
+    var shortTitle: String {
+        let prefix = "Merge pull request #"
+        guard title.hasPrefix(prefix) else { return title }
+        let parts = title.dropFirst(prefix.count).components(separatedBy: " from ")
+        guard parts.count == 2, Int(parts[0]) != nil, !parts[1].isEmpty else { return title }
+        return "#\(parts[0])  \(parts[1])"
+    }
+}
+
+/// 화면에서만 묶는다. 상태 판정과 지난 실행의 잡을 읽는 범위는 그대로 둔다.
+struct RunList {
+    static let historyLimit = 100
+    enum Group: String, Hashable {
+        case active = "도는 중과 차례 대기"
+        case pending = "배포 대기"
+    }
+    enum Key: Hashable { case group(Group), run(Int) }
+    enum Row: Identifiable {
+        case group(Group, Int)
+        case run(Status.Item)
+
+        var id: Key {
+            switch self {
+            case let .group(group, _): return .group(group)
+            case let .run(item): return .run(item.id)
+            }
+        }
+    }
+    var rows: [Row] = []
+    var recentStart: Key?
+    let omitted: Int
+
+    init(_ items: [Status.Item], expanded: Set<Group>) {
+        let attention = items.prefix(while: \.needsAttention)
+        let history = items.dropFirst(attention.count).prefix(Self.historyLimit)
+        omitted = items.count - attention.count - history.count
+        rows = attention.filter { !$0.isActive }.map(Row.run)
+        append(attention.filter(\.isActive), group: .active, expanded: expanded)
+        append(history.filter { $0.state == .deployPending }, group: .pending, expanded: expanded)
+        let recent = history.filter { $0.state != .deployPending }
+        recentStart = recent.first.map { .run($0.id) }
+        rows += recent.map(Row.run)
+    }
+
+    private mutating func append(_ items: [Status.Item], group: Group, expanded: Set<Group>) {
+        if items.count > 1 {
+            rows.append(.group(group, items.count))
+            guard expanded.contains(group) else { return }
+        }
+        rows += items.map(Row.run)
+    }
+
+    func move(from key: Key?, by step: Int) -> Key? {
+        guard let index = rows.firstIndex(where: { $0.id == key }) else {
+            return step > 0 ? rows.first?.id : rows.last?.id
+        }
+        return rows[min(rows.count - 1, max(0, index + step))].id
+    }
+}

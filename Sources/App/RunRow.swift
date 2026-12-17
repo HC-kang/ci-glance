@@ -4,6 +4,7 @@ struct RunRow: View {
     @ObservedObject var monitor: Monitor
     var item: Status.Item
     var openLink: (URL) -> Void
+    var select: () -> Void
     @State private var hovering = false
 
     private var run: Run { item.run }
@@ -12,13 +13,13 @@ struct RunRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 4) {
-                Button { monitor.toggle(run) } label: {
+                Button { select(); monitor.toggle(run) } label: {
                     Image(systemName: isOpen ? "chevron.down" : "chevron.right")
                         .imageScale(.small).frame(width: 18, height: 20).contentShape(Rectangle())
                 }
-                .accessibilityLabel(isOpen ? "잡 접기" : "잡 펼치기")
+                .accessibilityLabel("\(run.repo), \(run.branch), \(run.shortTitle), 잡 \(isOpen ? "접기" : "펼치기")")
                 Button { run.url.map(openLink) } label: { summary }
-                    .help("GitHub에서 실행 열기")
+                    .help("\(run.title)\nGitHub에서 실행 열기").disabled(run.url == nil)
                     .accessibilityLabel(spoken)
                     .accessibilityHint("GitHub 실행 페이지를 엽니다")
             }
@@ -40,7 +41,7 @@ struct RunRow: View {
                     Text(run.repo).fontWeight(.medium).lineLimit(1).layoutPriority(1)
                     Text(run.branch).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
                 }
-                Text("\(run.workflow): \(run.title)").font(.caption).foregroundColor(.secondary).lineLimit(1)
+                Text("\(run.workflow): \(run.shortTitle)").font(.caption).foregroundColor(.secondary).lineLimit(1)
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 1) {
@@ -73,7 +74,7 @@ struct RunRow: View {
     }
 
     private var spoken: String {
-        [stateText, run.repo, run.branch, run.workflow, Format.time(run.startedAt), run.duration.map(Format.duration)]
+        [stateText, run.repo, run.branch, run.workflow, run.title, staleTime ?? Format.time(run.startedAt), run.duration.map(Format.duration)]
             .compactMap { $0 }.joined(separator: ", ")
     }
 }
@@ -114,6 +115,7 @@ private struct JobList: View {
                 Spacer()
                 Button(monitor.logs[job.id] == nil ? "로그 끝부분" : "로그 접기") { monitor.toggleLog(run, job: job) }
                     .controlSize(.small)
+                    .accessibilityLabel("\(job.name) 로그 \(monitor.logs[job.id] == nil ? "끝부분 보기" : "접기")")
             }
             .padding(.leading, 22)
             switch monitor.logs[job.id] {

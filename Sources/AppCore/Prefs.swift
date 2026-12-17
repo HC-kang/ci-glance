@@ -18,6 +18,11 @@ struct Prefs: Codable, Equatable {
     var notify = true
     var quiet = QuietHours()
 
+    func suggestedAccount(_ accounts: [String]) -> String? {
+        guard method == .gh, account.isEmpty, owner.isEmpty, accounts.count == 1 else { return nil }
+        return accounts.first
+    }
+
     var isConfigured: Bool { !owner.isEmpty && (method == .pasted || !account.isEmpty) }
     var deployRule: DeployRule {
         DeployRule(keywords: Self.list(deployKeywords), manualBranches: Self.list(manualBranches))
