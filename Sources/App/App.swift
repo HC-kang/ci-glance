@@ -111,6 +111,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func relaunch() {
         guard !relaunching else { return }
         relaunching = true
+        // 새 앱은 이 앱의 환경 변수를 물려받는다. 검사용 변수가 넘어가면 새 앱이 검사를 다시 하고 끝난다.
+        for name in ["CIGLANCE_WINDOW", "CIGLANCE_DEMO"] { unsetenv(name) }
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
         NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) { _, error in
