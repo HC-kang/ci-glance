@@ -25,7 +25,7 @@ enum Style {
 
     // primer/primitives의 fgColor 값. 선택과 키보드 초점은 macOS 강조색을 유지한다.
     enum Ink {
-        case danger, attention, muted
+        case danger, attention, success, muted
 
         func color(_ scheme: ColorScheme) -> Color {
             Color(nsColor: nsColor(dark: scheme == .dark))
@@ -36,6 +36,7 @@ enum Style {
             switch self {
             case .danger: rgb = dark ? 0xf85149 : 0xd1242f
             case .attention: rgb = dark ? 0xd29922 : 0x9a6700
+            case .success: rgb = dark ? 0x3fb950 : 0x1a7f37
             case .muted: rgb = dark ? 0x9198a1 : 0x59636e
             }
             return NSColor(srgbRed: CGFloat(rgb >> 16) / 255,
@@ -45,6 +46,7 @@ enum Style {
 
     static func ink(_ state: RunState, _ scheme: ColorScheme) -> Color {
         switch state {
+        case .success: return Ink.success.color(scheme)
         case .failed: return Ink.danger.color(scheme)
         case .waiting, .undeployed, .running: return Ink.attention.color(scheme)
         default: return Ink.muted.color(scheme)
@@ -124,7 +126,7 @@ struct StatusGlyph: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 15, weight: .medium))
-            .foregroundColor(current ? Style.ink(state, scheme) : Style.Ink.muted.color(scheme))
+            .foregroundColor(current || state == .success ? Style.ink(state, scheme) : Style.secondary)
             .frame(width: 20, height: 20)
             .accessibilityHidden(true)
     }

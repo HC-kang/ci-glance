@@ -102,8 +102,11 @@ struct ListView: View {
                     .accessibilityElement(children: .ignore).accessibilityLabel(glance.text)
                     .accessibilityAddTraits(.isHeader)
                 } else {
-                    Text(glance.text).font(Style.title)
-                        .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                    HStack(spacing: Style.gap) {
+                        if glance == .good { StatusGlyph(state: .success) }
+                        Text(glance.text).font(Style.title)
+                            .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                    }
                 }
                 if monitor.prefs.isConfigured {
                     HStack(spacing: 6) {
