@@ -21,7 +21,7 @@ struct RunRow: View {
                 }
                 .accessibilityLabel("\(run.repo), \(run.branch), \(run.shortTitle), 잡 \(isOpen ? "접기" : "펼치기")")
                 Button { run.url.map(openLink) } label: { summary }
-                    .help("\(run.title)\nGitHub에서 실행 열기").disabled(run.url == nil)
+                    .help("\(run.repo) / \(run.branch)\n\(run.workflow): \(run.title)\nGitHub에서 실행 열기").disabled(run.url == nil)
                     .accessibilityLabel(spoken)
                     .accessibilityHint("GitHub 실행 페이지를 엽니다")
                     .accessibilityActions {
@@ -75,11 +75,18 @@ struct RunRow: View {
         HStack(spacing: 10) {
             StatusGlyph(state: item.state, current: !item.reviewed && (item.isCurrent || item.isActive))
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(run.repo).fontWeight(.semibold).lineLimit(1).layoutPriority(1)
-                    Text(run.branch).font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
+                if isOpen {
+                    Text(run.repo).fontWeight(.semibold)
+                    Text(run.branch).font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
+                } else {
+                    HStack(spacing: 6) {
+                        Text(run.repo).fontWeight(.semibold).lineLimit(1).layoutPriority(1)
+                        Text(run.branch).font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
                 }
-                Text("\(run.workflow): \(run.shortTitle)").font(.callout).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
+                Text("\(run.workflow): \(run.shortTitle)").font(.callout).foregroundColor(.secondary)
+                    .lineLimit(isOpen ? nil : 1).truncationMode(.middle)
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 3) {
@@ -147,7 +154,7 @@ private struct JobList: View {
     @ViewBuilder private func job(_ job: Job) -> some View {
         HStack(spacing: 6) {
             Image(systemName: job.state.symbol).accessibilityHidden(true).foregroundColor(job.state.tint).frame(width: 16)
-            Text(job.name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+            Text(job.name).fontWeight(.medium).lineLimit(2).truncationMode(.middle).help(job.name)
             Spacer(minLength: 6)
             Text([job.label, job.duration.map(Format.duration)].compactMap { $0 }.joined(separator: " "))
                 .font(.caption).foregroundColor(.secondary).monospacedDigit().fixedSize()

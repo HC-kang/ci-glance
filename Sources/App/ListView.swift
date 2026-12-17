@@ -200,7 +200,7 @@ struct ListView: View {
                 picking = nil
                 if showSearch { searchFocused = true }
                 showSearch = true
-            } label: { Image(systemName: "magnifyingglass") }
+            } label: { Label("검색", systemImage: "magnifyingglass").fixedSize() }
             .keyboardShortcut("f").buttonStyle(ToolButton(active: showSearch))
             .accessibilityLabel("실행 검색").help("실행 검색 (⌘F)")
             filterButton("레포", monitor.prefs.repos, .repos)
@@ -235,7 +235,12 @@ struct ListView: View {
             VStack(spacing: 6) {
                 Spacer()
                 if filtering {
+                    Image(systemName: "magnifyingglass").font(.largeTitle).foregroundColor(.secondary).accessibilityHidden(true)
                     Text("검색어와 일치하는 실행이 없습니다").font(.headline)
+                    if monitor.prefs.hasFilters {
+                        Text("레포, 브랜치, 내 실행 필터가 적용된 목록에서 찾습니다.").font(.callout).foregroundColor(.secondary)
+                        Button("필터를 풀고 다시 찾기") { monitor.prefs.clearFilters() }
+                    }
                     Button("검색 지우기") { query = ""; searchFocused = true }
                 } else if monitor.isLoading, !monitor.isLost {
                     ProgressView()
@@ -246,6 +251,9 @@ struct ListView: View {
                 } else {
                     Image(systemName: "tray").font(.largeTitle).foregroundColor(.secondary).accessibilityHidden(true)
                     Text("최근 \(monitor.prefs.windowDays)일 동안 조건에 맞는 실행이 없습니다").font(.headline)
+                    if !monitor.prefs.hidden.isEmpty {
+                        Button("숨긴 줄기 보기") { picking = .hidden }
+                    }
                     if monitor.prefs.hasFilters {
                         Button("모든 실행 보기") { monitor.prefs.clearFilters() }
                     }
@@ -381,9 +389,11 @@ struct ListView: View {
     }
 
     private func hide(_ run: Run) {
+        let index = keyboardList.rows.firstIndex { $0.id == .run(run.id) }
         monitor.prefs.hide(run)
         undoLine = Status.Line(run)
-        selection = nil
+        let rows = keyboardList.rows
+        selection = index.flatMap { rows.isEmpty ? nil : rows[min($0, rows.count - 1)].id }
     }
 
     private func restore(_ line: Status.Line) {
