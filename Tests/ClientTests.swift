@@ -144,9 +144,9 @@ func monitorTests() async {
     var clock = Date()
     var tokens = 0, runs = [runJSON(1, "success")], mode = FakeGitHub.Reply(), alerts: [String] = []
     /// 경로에 이 글자가 있으면 이 상태로 답한다.
-    var broken: (part: String, status: Int)?, deploy = "skipped", limit = 5000
+    var broken: (part: String, status: Int)?, deploy = "skipped", limit = 5000, pushed = "2027-01-05T00:00:00Z"
     func serve() {
-        let body = "{\"workflow_runs\":[\(runs.joined(separator: ","))]}", mode = mode, broken = broken, deploy = deploy
+        let body = "{\"workflow_runs\":[\(runs.joined(separator: ","))]}", mode = mode, broken = broken, deploy = deploy, pushed = pushed
         let rate = ["X-RateLimit-Limit": "5000", "X-RateLimit-Remaining": "\(limit)", "X-RateLimit-Reset": "\(Int(clock.timeIntervalSince1970) + 1800)"]
         FakeGitHub.reset { request in
             if mode.status != 200 || mode.error != nil { return mode }
@@ -154,7 +154,7 @@ func monitorTests() async {
             if let broken, path.hasSuffix(broken.part) { return .init(status: broken.status) }
             if path == "/user" { return .init(body: #"{"login":"dana"}"#) }
             if path.hasSuffix("/repos") {
-                return .init(body: #"[{"name":"orchard-api","pushed_at":"2027-01-05T00:00:00Z"},{"name":"secret-box"},{"name":"tide-web"},{"name":"attic","archived":true}]"#)
+                return .init(body: #"[{"name":"orchard-api","pushed_at":"\#(pushed)"},{"name":"secret-box"},{"name":"tide-web"},{"name":"attic","archived":true}]"#)
             }
             if path.contains("secret-box") { return .init(status: 403) }
             if path.contains("tide-web") { return .init(body: #"{"workflow_runs":[]}"#) }
@@ -331,6 +331,19 @@ func monitorTests() async {
     equal("/user만 되고 나머지가 401이어도 토큰을 되풀이해 읽지 않는다", [tokens, monitor.trouble == .unauthorized ? 1 : 0], [1, 1])
     broken = nil
     await cycle()
+
+    // 서버가 정상인데 레포가 조용해져 간격이 늘어나는 동안.
+    pushed = ISO8601DateFormatter().string(from: clock - 5 * 86_400)
+    runs = [runJSON(335, "success", at: clock - 86_400 + 600)]
+    deploy = "success"
+    await cycle()
+    var glances: Set<String> = []
+    for _ in 0..<120 {
+        await cycle(after: 30)
+        glances.insert(monitor.glance.text)
+    }
+    equal("조용해진 레포를 확인하지 못했다고 하지 않는다", glances, ["모두 성공했습니다"])
+    pushed = "2027-01-05T00:00:00Z"
 
     alerts = []
     monitor.prefs.quiet = QuietHours(enabled: true, start: 0, end: 1439)

@@ -143,7 +143,8 @@ final class Monitor: ObservableObject {
         guard let checked = state.checkedAt else { return state.failures + state.denials > 0 && !state.denied }
         if state.denied { return true }
         let factor = Schedule.slowdown(usage.rate, now: now()) ?? 4
-        let limit = state.failures >= 3 ? 150 : state.interval * factor * 1.5 + 120
+        // 레포가 바빠지거나 조용해지면 간격이 바뀐다. 긴 쪽으로 보아야 다음 확인 전에 낡았다고 하지 않는다.
+        let limit = state.failures >= 3 ? 150 : max(state.interval, interval(state)) * factor * 1.5 + 120
         return now().timeIntervalSince(checked) > limit
     }
 
