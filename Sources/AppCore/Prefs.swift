@@ -1,0 +1,48 @@
+import Foundation
+
+struct Prefs: Codable, Equatable {
+    enum Method: String, Codable { case gh, pasted }
+
+    var method = Method.gh
+    /// `gh`에 저장된 계정 이름. GitHub에서 이름을 바꾸면 실제 로그인과 다를 수 있다.
+    var account = ""
+    var ghPath = ""
+    var owner = ""
+    /// 비어 있으면 모든 레포를 본다.
+    var repos: Set<String> = []
+    var branches: Set<String> = []
+    var mineOnly = false
+    var windowDays = 3
+    var deployKeywords = "deploy"
+    var manualBranches = "main"
+    var notify = true
+    var quiet = QuietHours()
+
+    var isConfigured: Bool { !owner.isEmpty && (method == .pasted || !account.isEmpty) }
+    var deployRule: DeployRule {
+        DeployRule(keywords: Self.list(deployKeywords), manualBranches: Self.list(manualBranches))
+    }
+
+    static func list(_ text: String) -> [String] {
+        text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    static func isOwner(_ text: String) -> Bool {
+        !text.isEmpty && !text.hasPrefix("-") && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_".contains($0)) }
+    }
+
+    // MARK: - 저장
+
+    private static let key = "prefs"
+
+    /// 저장된 값에 없는 항목은 기본값으로 채운다. 그래서 새 판에서 항목을 늘려도 설정이 지워지지 않는다.
+    static func decode(_ data: Data) -> Prefs? {
+        guard let stored = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let base = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(Prefs())) as? [String: Any],
+              let merged = try? JSONSerialization.data(withJSONObject: base.merging(stored) { $1 }) else { return nil }
+        return try? JSONDecoder().decode(Prefs.self, from: merged)
+    }
+
+    static func load(_ defaults: UserDefaults) -> Prefs { defaults.data(forKey: key).flatMap(decode) ?? Prefs() }
+    func save(_ defaults: UserDefaults) { defaults.set(try? JSONEncoder().encode(self), forKey: Self.key) }
+}

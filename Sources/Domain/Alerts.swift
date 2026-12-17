@@ -1,0 +1,64 @@
+import Foundation
+
+enum RunAlert: Equatable {
+    case failed(Run), recovered(Run)
+
+    var run: Run {
+        switch self { case let .failed(run), let .recovered(run): return run }
+    }
+    var title: String {
+        switch self {
+        case let .failed(run): return "실패: \(run.repo)"
+        case let .recovered(run): return "다시 성공: \(run.repo)"
+        }
+    }
+    var body: String { "\(run.branch), \(run.workflow)\n\(run.title)" }
+}
+
+/// 실패했을 때와, 실패하던 줄기가 다시 성공했을 때만 알린다.
+struct AlertMemory {
+    private struct Seen { var run: Run; var failed: Bool }
+    private var lines: [Status.Line: Seen] = [:]
+    private var known: Set<String> = []
+
+    /// 레포를 처음 본 때의 결과는 기억만 하고 알리지 않는다.
+    mutating func observe(repo: String, runs: [Run]) -> [RunAlert] {
+        let first = known.insert(repo).inserted
+        var latest: [Status.Line: Run] = [:]
+        for run in runs where run.conclusion == "success" || RunState.failures.contains(run.conclusion ?? "") {
+            let line = Status.Line(run)
+            if let old = latest[line], !Status.isNewer(run, than: old) { continue }
+            latest[line] = run
+        }
+        var alerts: [RunAlert] = []
+        for (line, run) in latest {
+            let before = lines[line]
+            if let before, !Status.isNewer(run, than: before.run) { continue }
+            let failed = run.conclusion != "success"
+            lines[line] = Seen(run: run, failed: failed)
+            if first { continue }
+            if failed { alerts.append(.failed(run)) } else if before?.failed == true { alerts.append(.recovered(run)) }
+        }
+        return alerts.sorted { $0.run.updatedAt < $1.run.updatedAt }
+    }
+
+    /// 지켜보기를 그만둔 레포를 잊는다. 다시 고르면 처음 본 것으로 친다.
+    mutating func forget(repo: String) {
+        known.remove(repo)
+        lines = lines.filter { $0.key.repo != repo }
+    }
+}
+
+struct QuietHours: Codable, Equatable {
+    var enabled = false
+    /// 자정부터 센 분.
+    var start = 22 * 60
+    var end = 8 * 60
+
+    func contains(_ date: Date, calendar: Calendar = .current) -> Bool {
+        guard enabled, start != end else { return false }
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        let minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        return start < end ? (start..<end).contains(minute) : minute >= start || minute < end
+    }
+}

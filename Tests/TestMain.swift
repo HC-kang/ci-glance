@@ -1,0 +1,43 @@
+import Foundation
+
+/// 모든 시험의 시작점. `scripts/run-tests.sh`가 빌드해 돌린다.
+@main
+struct TestMain {
+    static func main() async {
+        statusTests()
+        alertTests()
+        scheduleTests()
+        parsingTests()
+        await clientTests()
+        await monitorTests()
+        print(failures == 0 ? "✓ 시험 \(passed)개가 모두 통과했다" : "✗ 시험 \(failures)개가 실패했다(통과 \(passed)개)")
+        exit(failures == 0 ? 0 : 1)
+    }
+}
+
+nonisolated(unsafe) var failures = 0
+nonisolated(unsafe) var passed = 0
+
+func check(_ name: String, _ condition: Bool, _ detail: @autoclosure () -> String = "") {
+    if condition { passed += 1; print("  ✓ \(name)") } else { failures += 1; print("  ✗ \(name) \(detail())") }
+}
+
+func equal<T: Equatable>(_ name: String, _ actual: T, _ expected: T) {
+    check(name, actual == expected, "\n      나온 값: \(actual)\n      바란 값: \(expected)")
+}
+
+// MARK: - 지어낸 자료
+
+let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+func makeRun(_ number: Int, _ conclusion: String?, status: String? = nil, repo: String = "orchard-api", branch: String = "main",
+             workflow: Int = 1, attempt: Int = 1, event: String = "push", actor: String = "dana", at date: Date = t0) -> Run {
+    Run(id: workflow * 1_000_000 + number, attempt: attempt, number: number, workflowID: workflow, workflow: "배포", title: "제목 \(number)",
+        repo: repo, branch: branch, event: event, status: status ?? (conclusion == nil ? "in_progress" : "completed"),
+        conclusion: conclusion, startedAt: date, updatedAt: date + 60, actor: actor, triggeredBy: actor,
+        url: GitHubLink.url("https://github.com/maple-works/\(repo)/actions/runs/\(number)"))
+}
+
+func makeJob(_ name: String, _ conclusion: String?) -> Job {
+    Job(id: name.hashValue, name: name, status: conclusion == nil ? "in_progress" : "completed", conclusion: conclusion)
+}

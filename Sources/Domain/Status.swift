@@ -1,0 +1,182 @@
+import Foundation
+
+enum RunState: Equatable {
+    case failed, running, queued, waiting, undeployed, deployPending, success, cancelled, skipped
+
+    static let failures: Set<String> = ["failure", "timed_out", "startup_failure"]
+
+    var label: String {
+        switch self {
+        case .failed: return "실패"
+        case .running: return "도는 중"
+        case .queued: return "차례 대기"
+        case .waiting: return "승인 대기"
+        case .undeployed: return "배포 안 됨"
+        case .deployPending: return "배포 대기"
+        case .success: return "성공"
+        case .cancelled: return "취소됨"
+        case .skipped: return "결과 없음"
+        }
+    }
+
+    /// 목록에서 위로 올릴 순서. 실패와 도는 중이 먼저 온다.
+    var rank: Int {
+        switch self {
+        case .failed: return 0
+        case .running, .queued: return 1
+        case .undeployed, .waiting: return 2
+        default: return 3
+        }
+    }
+}
+
+struct DeployRule: Equatable {
+    var keywords: [String]
+    var manualBranches: [String]
+
+    /// 배포 잡이 있는데 모두 건너뛰었는가. 하나라도 돌았으면 배포한 것으로 본다.
+    /// 서버마다 잡을 나눈 워크플로는 성공한 배포에서도 일부 잡을 건너뛴다.
+    func skippedDeploy(_ jobs: [Job]) -> Bool {
+        let deploys = jobs.filter { job in keywords.contains { job.name.localizedCaseInsensitiveContains($0) } }
+        return !deploys.isEmpty && deploys.allSatisfy { $0.conclusion == "skipped" }
+    }
+}
+
+enum Status {
+    /// `jobs`가 nil이면 배포 잡을 아직 확인하지 못한 것이다.
+    static func state(of run: Run, jobs: [Job]?, rule: DeployRule) -> RunState {
+        guard run.isCompleted else {
+            switch run.status {
+            case "in_progress": return .running
+            case "waiting": return .waiting
+            default: return .queued
+            }
+        }
+        let conclusion = run.conclusion ?? ""
+        if RunState.failures.contains(conclusion) { return .failed }
+        switch conclusion {
+        case "success":
+            // PR 실행은 배포 잡을 건너뛰는 것이 정상이다.
+            guard !run.isPullRequest, let jobs, rule.skippedDeploy(jobs) else { return .success }
+            return rule.manualBranches.contains(run.branch) ? .deployPending : .undeployed
+        case "cancelled": return .cancelled
+        case "action_required": return .waiting
+        default: return .skipped
+        }
+    }
+
+    /// 같은 줄기의 실행끼리는 가장 새것이 지금 상태다.
+    struct Line: Hashable {
+        var repo: String
+        var workflowID: Int
+        var branch: String
+
+        init(_ run: Run) { (repo, workflowID, branch) = (run.repo, run.workflowID, run.branch) }
+    }
+
+    struct Item: Identifiable, Equatable {
+        var run: Run
+        var state: RunState
+        /// 이 줄기의 지금 상태를 나타내는 실행인가. 아이콘의 수는 이것과 도는 실행만 센다.
+        var isCurrent: Bool
+        /// 성공했지만 배포 잡을 아직 확인하지 못했는가.
+        var deployUnknown: Bool
+        var id: Int { run.id }
+        var isActive: Bool { state.rank == 1 }
+        var needsAttention: Bool { isActive || isCurrent && state.rank < 3 }
+    }
+
+    static func isNewer(_ a: Run, than b: Run) -> Bool { (a.number, a.attempt) > (b.number, b.attempt) }
+
+    /// 실행을 상태와 함께 화면 순서로 늘어놓는다.
+    static func items(_ runs: [Run], jobs: [Int: [Job]], rule: DeployRule) -> [Item] {
+        var current: [Line: Run] = [:]
+        for run in runs {
+            // 취소와 건너뜀은 앞 결과를 덮지 않는다. 실패 뒤에 취소하면 여전히 실패다.
+            if [.cancelled, .skipped].contains(state(of: run, jobs: nil, rule: rule)) { continue }
+            let line = Line(run)
+            if let old = current[line], !isNewer(run, than: old) { continue }
+            current[line] = run
+        }
+        return runs.map { run in
+            Item(run: run, state: state(of: run, jobs: jobs[run.id], rule: rule),
+                 isCurrent: current[Line(run)]?.id == run.id,
+                 deployUnknown: run.conclusion == "success" && !run.isPullRequest && jobs[run.id] == nil)
+        }
+        .sorted { a, b in
+            let (x, y) = (a.needsAttention ? a.state.rank : 3, b.needsAttention ? b.state.rank : 3)
+            if x != y { return x < y }
+            if a.run.startedAt != b.run.startedAt { return a.run.startedAt > b.run.startedAt }
+            return a.id > b.id
+        }
+    }
+
+    struct Summary: Equatable {
+        var failed = 0, running = 0, undeployed = 0, waiting = 0, total = 0
+
+        init(_ items: [Item]) {
+            running = items.filter(\.isActive).count
+            for item in items where item.isCurrent {
+                total += 1
+                switch item.state {
+                case .failed: failed += 1
+                case .undeployed: undeployed += 1
+                case .waiting: waiting += 1
+                default: break
+                }
+            }
+        }
+    }
+}
+
+struct RunFilter: Equatable {
+    var branches: Set<String> = []
+    var mineOnly = false
+    var login = ""
+    var since: Date = .distantPast
+
+    func accepts(_ run: Run) -> Bool {
+        (branches.isEmpty || branches.contains(run.branch))
+            && (!mineOnly || run.isMine(login))
+            && (!run.isCompleted || run.updatedAt >= since)
+    }
+}
+
+/// 메뉴 막대에 보일 것. 색이 아니라 모양과 수로 나눈다.
+enum Glance: Equatable {
+    case setup, lost, loading, quiet, good
+    case busy(failed: Int, running: Int, undeployed: Int, waiting: Int)
+
+    init(summary: Status.Summary, configured: Bool, lost: Bool, loading: Bool) {
+        if !configured { self = .setup } else if lost { self = .lost } else if summary.failed + summary.running + summary.undeployed + summary.waiting > 0 {
+            self = .busy(failed: summary.failed, running: summary.running,
+                         undeployed: summary.undeployed, waiting: summary.waiting)
+        } else if loading { self = .loading } else { self = summary.total == 0 ? .quiet : .good }
+    }
+
+    var parts: [(symbol: String, count: Int?)] {
+        switch self {
+        case .setup: return [("gearshape", nil)]
+        case .lost: return [("icloud.slash", nil)]
+        case .loading: return [("ellipsis.circle", nil)]
+        case .quiet: return [("circle.dashed", nil)]
+        case .good: return [("checkmark.circle", nil)]
+        case let .busy(failed, running, undeployed, waiting):
+            return [("xmark.octagon.fill", failed), ("arrow.triangle.2.circlepath", running),
+                    ("exclamationmark.triangle", undeployed), ("hand.raised", waiting)].filter { $0.1 > 0 }
+        }
+    }
+
+    var text: String {
+        switch self {
+        case .setup: return "연결할 계정과 조직을 고르지 않았습니다"
+        case .lost: return "새 정보를 받지 못하고 있습니다"
+        case .loading: return "처음 불러오는 중입니다"
+        case .quiet: return "최근 실행이 없습니다"
+        case .good: return "모두 성공했습니다"
+        case let .busy(failed, running, undeployed, waiting):
+            return [("실패", failed), ("도는 중", running), ("배포 안 됨", undeployed), ("승인 대기", waiting)]
+                .filter { $0.1 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+        }
+    }
+}
