@@ -16,18 +16,45 @@ struct SettingsView: View {
     @State private var tokenVersion = 0
     @State private var notificationsBlocked = false
 
+    private enum Page: String, CaseIterable {
+        case account = "계정과 조직", rules = "실행과 알림", usage = "GitHub 호출"
+    }
+    @State private var page = Page.account
+
     var body: some View {
-        Form {
-            connection
-            organization
-            LoginItem(isDemo: isDemo)
-            deploys
-            alerts
-            status
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(nsImage: NSApp.applicationIconImage).resizable()
+                    .frame(width: 48, height: 48).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("CI Glance").font(.system(size: 19, weight: .bold, design: .rounded))
+                    Text(monitor.prefs.isConfigured ? monitor.glance.text : "계정을 확인하고 조직을 고르세요.")
+                        .font(.callout).foregroundColor(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            Picker("설정 구역", selection: $page) {
+                ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 20)
+            Form {
+                switch page {
+                case .account:
+                    connection
+                    organization
+                    LoginItem(isDemo: isDemo)
+                case .rules:
+                    deploys
+                    alerts
+                case .usage:
+                    status
+                }
+            }
+            .formStyle(.grouped)
+            .textFieldStyle(.roundedBorder)
         }
-        .formStyle(.grouped)
-        .textFieldStyle(.roundedBorder)
-        .frame(width: 510, height: 650)
+        .frame(width: 510, height: 560)
         .onAppear {
             ghPathDraft = monitor.prefs.ghPath
             ownerDraft = monitor.prefs.owner
@@ -251,9 +278,14 @@ struct SettingsView: View {
             LabeledContent("지난 1시간에 보낸 요청", value: "\(monitor.usage.sent)번")
             LabeledContent("그중 한도를 쓴 요청", value: "\(monitor.usage.counted)번")
             if let rate = monitor.usage.rate {
-                LabeledContent("남은 한도", value: "\(rate.limit)번 중 \(rate.remaining)번, \(Format.time(rate.reset))에 풀림")
+                VStack(alignment: .leading, spacing: 8) {
+                    LabeledContent("남은 한도", value: "\(rate.limit)번 중 \(rate.remaining)번")
+                    ProgressView(value: Double(rate.remaining), total: Double(max(1, rate.limit)))
+                        .accessibilityLabel("남은 호출 한도")
+                    note("\(Format.time(rate.reset))에 한도가 풀립니다.")
+                }
             }
-            LabeledContent("판", value: Bundle.main.object(forInfoDictionaryKey: "CIGlanceBuild") as? String ?? "?")
+            LabeledContent("앱 버전", value: Bundle.main.object(forInfoDictionaryKey: "CIGlanceBuild") as? String ?? "?")
         }
     }
 

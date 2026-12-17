@@ -12,10 +12,10 @@ struct RunRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 6) {
+            HStack(spacing: 6) {
                 Button { select(); monitor.toggle(run) } label: {
                     Image(systemName: isOpen ? "chevron.down" : "chevron.right")
-                        .imageScale(.small).frame(width: 18, height: 20).contentShape(Rectangle())
+                        .foregroundColor(.secondary).imageScale(.small).frame(width: 18, height: 32).contentShape(Rectangle())
                 }
                 .accessibilityLabel("\(run.repo), \(run.branch), \(run.shortTitle), 잡 \(isOpen ? "접기" : "펼치기")")
                 Button { run.url.map(openLink) } label: { summary }
@@ -31,26 +31,29 @@ struct RunRow: View {
                     .padding(.leading, 24).padding(.top, 8)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 7)
-        .overlay(alignment: .bottom) { Divider().padding(.leading, 62) }
-        .background(Color.primary.opacity(hovering ? 0.06 : 0))
+        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 8)
+        .background {
+            if hovering {
+                RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.065))
+            } else if item.needsAttention && !item.isActive {
+                RoundedRectangle(cornerRadius: 10).fill(item.state.tint.opacity(0.07))
+            }
+        }
         .onHover { hovering = $0 }
     }
 
     private var summary: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: item.state.symbol).accessibilityHidden(true)
-                .foregroundColor(item.isCurrent || item.isActive ? item.state.tint : .secondary)
-                .frame(width: 18, height: 18)
-            VStack(alignment: .leading, spacing: 1) {
+        HStack(spacing: 10) {
+            StatusGlyph(state: item.state, current: item.isCurrent || item.isActive)
+            VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(run.repo).fontWeight(.semibold).lineLimit(1).layoutPriority(1)
-                    Text(run.branch).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(run.branch).font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Text("\(run.workflow): \(run.shortTitle)").font(.callout).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
             }
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 1) {
+            VStack(alignment: .trailing, spacing: 3) {
                 Text(stateText).font(.callout.weight(item.needsAttention ? .semibold : .regular)).foregroundColor(item.needsAttention ? .primary : .secondary)
                 HStack(spacing: 6) {
                     Text(staleTime ?? Format.time(run.startedAt))
