@@ -17,7 +17,11 @@ Apple Silicon 맥과 macOS 13 이상이 필요하다. 연결에는 [GitHub CLI](
 3. Applications 폴더에서 CI Glance를 연다. 처음 열 때 macOS가 막으면 시스템 설정의 「개인정보 보호 및 보안」에서 「그래도 열기」를 누른다.
 4. 메뉴 막대에 생긴 아이콘을 누르고, 아래 「연결」대로 계정과 조직을 고른다.
 
-![dmg 창](docs/images/dmg.png)
+| 라이트 모드 | 다크 모드 |
+|---|---|
+| ![라이트 모드의 dmg 창](docs/images/dmg-light.png) | ![다크 모드의 dmg 창](docs/images/dmg.png) |
+
+Finder는 아이콘 이름을 라이트 모드에서 검정, 다크 모드에서 흰색으로 그린다. 그래서 dmg 바탕의 이름 줄은 두 색 모두 대비 4.3 이상이 되는 중간 밝기로 칠한다. `scripts/make-dmg-background.swift`가 그림을 만들 때 이 대비를 재고, 4.0보다 낮으면 실패한다.
 
 앱은 Apple 개발자 인증서 없이 ad-hoc으로 서명한다. 그래서 브라우저로 받은 앱은 macOS가 처음 한 번 막는다. 터미널을 쓴다면 「그래도 열기」 대신 `xattr -dr com.apple.quarantine /Applications/CIGlance.app`을 실행해도 된다.
 
@@ -43,7 +47,15 @@ codesign --verify --deep --strict /Applications/CIGlance.app && codesign -dvvv /
 
 릴리스 작업은 앱, zip을 푼 앱, dmg 안의 앱이 모두 같은 CDHash인지 비교하고, 다르면 릴리스를 올리지 않는다(`scripts/package.sh`). 같은 검사는 PR마다 돈다.
 
-자동 업데이트는 없다. 바뀐 것은 [CHANGELOG.md](CHANGELOG.md)에 적는다.
+### 업데이트
+
+0.3.0부터는 앱이 하루에 한 번 새 릴리스를 확인한다. 새 판이 있으면 목록 아래에 알리고, 「업데이트」를 누르면 받아서 바꾸고 다시 켠다. 설정의 「GitHub 호출」에서 「업데이트 확인」을 눌러 바로 확인할 수도 있다. 0.2.0 이하를 쓰고 있으면 한 번은 위 방법으로 직접 받는다.
+
+![새 판 알림](docs/images/update.png)
+
+앱은 받은 zip의 SHA-256을 릴리스의 `SHA256SUMS`와 비교한다. 그다음 푼 앱의 서명을 검증하고, 번들 ID, ad-hoc 서명, 릴리스 글의 CDHash, 판 번호가 모두 맞을 때만 지금 앱 자리에 바꿔 넣는다. 하나라도 다르면 바꾸지 않고 까닭을 보인다. 이 값들은 모두 같은 릴리스에서 오므로, 릴리스를 올릴 수 있는 GitHub 계정이 털리면 이 검사로는 막지 못한다.
+
+업데이트 확인과 받기에는 토큰을 쓰지 않는다. 앱 폴더에 쓸 권한이 없거나 격리된 위치(App Translocation)에서 돌면 바꾸지 않고 릴리스 페이지로 안내한다. 바뀐 것은 [CHANGELOG.md](CHANGELOG.md)에 적는다.
 
 ### 직접 빌드
 
@@ -149,7 +161,7 @@ GitHub은 계정마다 시간당 5,000번까지 받는다. 앱은 조건부 요�
 - 레포마다 최근 실행 100개까지만 본다. 그보다 앞선 실패는 아이콘의 수에서도 빠진다.
 - push 없이 시작한 실행(손으로 시작, 예약)은 조용한 레포에서 최대 10분, 실행이 없던 레포에서 최대 30분 늦게 보인다.
 - 알림을 끄는 시간대에 생긴 알림은 나중에 다시 보내지 않는다.
-- 새로 빌드한 앱과 새 릴리스는 서명이 달라진다. 그래서 붙여 넣은 토큰을 쓰면 macOS가 키체인 접근을 다시 묻는다. `gh`를 쓰면 묻지 않는다.
+- 새로 빌드한 앱과 새 릴리스는 서명이 달라진다. 그래서 붙여 넣은 토큰을 쓰면 업데이트할 때마다 macOS가 키체인 접근을 다시 묻는다. `gh`를 쓰면 묻지 않는다.
 
 ## 개발
 
@@ -159,8 +171,19 @@ GitHub은 계정마다 시간당 5,000번까지 받는다. 앱은 조건부 요�
 CIGLANCE_DEMO=busy CIGLANCE_WINDOW=list,settings build/CIGlance.app/Contents/MacOS/CIGlance
 ```
 
-`CIGLANCE_DEMO`에는 `busy`, `good`, `offline`, `limited`, `loggedout`, `crowded`(레포 124개), `failures`(실패 20개), `empty`(빈 목록), `setup`(첫 연결)을 쓸 수 있다. 데모에서는 실행을 열면 브라우저를 여는 대신 실행 번호만 기록한다. 로그인 항목과 키체인은 변경할 수 없다.
+`CIGLANCE_DEMO`에는 `busy`, `good`, `offline`, `limited`, `loggedout`, `crowded`(레포 124개), `failures`(실패 20개), `empty`(빈 목록), `setup`(첫 연결), `update`(새 판 알림)를 쓸 수 있다. 데모에서는 실행을 열면 브라우저를 여는 대신 실행 번호만 기록한다. 로그인 항목과 키체인은 변경할 수 없다.
 
 앱 아이콘은 `swift scripts/make-icon.swift`로 다시 만든다.
+
+업데이트를 끝까지 시험하려면 판 번호를 낮춘 복사본을 임시 폴더에 두고 `CIGLANCE_WINDOW=update-check`로 켠다. 앱이 최신 릴리스를 받아 검증하고 자기를 바꾼 뒤 다시 켜면 0으로, 바꾸지 못하면 1로 끝난다.
+
+```bash
+d="$(mktemp -d)" && ditto build/CIGlance.app "$d/CIGlance.app"
+/usr/libexec/PlistBuddy -c 'Set CFBundleShortVersionString 0.0.1' "$d/CIGlance.app/Contents/Info.plist"
+codesign --force --sign - "$d/CIGlance.app"
+CIGLANCE_DEMO=busy CIGLANCE_WINDOW=update-check "$d/CIGlance.app/Contents/MacOS/CIGlance"
+```
+
+다시 켠 앱은 데모가 아니라 저장된 설정으로 돈다. 확인한 뒤 PID로 끈다.
 
 이 레포에는 회사 이름, 사내 주소, 사람 이름, 실제 로그를 넣으면 안 된다.

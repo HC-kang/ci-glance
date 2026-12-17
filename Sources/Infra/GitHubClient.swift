@@ -209,3 +209,47 @@ final class RedirectGuard: NSObject, URLSessionTaskDelegate {
         completionHandler(Self.follow(request, from: task.originalRequest))
     }
 }
+
+/// 앱의 새 판을 찾고 받는다. 레포가 공개라서 토큰을 보내지 않는다. GET만 한다.
+enum ReleaseFeed {
+    static let repo = "HC-kang/ci-glance"
+    static let page = URL(string: "https://github.com/\(repo)/releases/latest")!
+
+    struct Release: Decodable, Equatable {
+        struct Asset: Decodable, Equatable {
+            var name: String
+            var url: URL
+            enum CodingKeys: String, CodingKey { case name, url = "browser_download_url" }
+        }
+        var tag: String
+        var notes: String
+        var assets: [Asset]
+        enum CodingKeys: String, CodingKey { case tag = "tag_name", notes = "body", assets }
+
+        var version: String { tag.hasPrefix("v") ? String(tag.dropFirst()) : tag }
+        func asset(_ name: String) -> URL? { assets.first { $0.name == name }?.url }
+    }
+
+    static func latest(session: URLSession = GitHubClient.makeSession()) async throws -> Release {
+        let data = try await fetch(URL(string: "https://\(GitHubClient.host)/repos/\(repo)/releases/latest")!, session: session)
+        guard let release = try? JSONDecoder().decode(Release.self, from: data) else { throw APIError.badData }
+        return release
+    }
+
+    /// 릴리스 파일은 github.com에서 파일 호스트로 넘어간다. 토큰을 보내지 않으므로 넘어가도 된다.
+    static func fetch(_ url: URL, session: URLSession = GitHubClient.makeSession()) async throws -> Data {
+        guard url.scheme == "https", [GitHubClient.host, "github.com"].contains(url.host ?? "") else { throw APIError.denied }
+        var request = URLRequest(url: url)
+        request.setValue("ci-glance", forHTTPHeaderField: "User-Agent")
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw APIError.offline
+        }
+        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw APIError.badData }
+        if let error = GitHubClient.failure(status: status, headers: { (response as? HTTPURLResponse)?.value(forHTTPHeaderField: $0) },
+                                            body: data, now: Date()) { throw error }
+        return data
+    }
+}

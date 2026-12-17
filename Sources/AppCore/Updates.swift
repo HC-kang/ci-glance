@@ -1,0 +1,94 @@
+import Foundation
+
+extension Monitor {
+    enum Update: Equatable {
+        case none, checking, upToDate
+        case available(ReleaseFeed.Release)
+        case installing(ReleaseFeed.Release)
+        case failed(String, ReleaseFeed.Release?)
+
+        /// 목록에 띠로 보일 상태인가.
+        var isNotice: Bool {
+            switch self {
+            case .available, .installing, .failed: return true
+            default: return false
+            }
+        }
+
+        var release: ReleaseFeed.Release? {
+            switch self {
+            case .available(let release), .installing(let release): return release
+            case .failed(_, let release): return release
+            default: return nil
+            }
+        }
+    }
+
+    nonisolated static var currentVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
+    }
+
+    /// 새 판이 있는지만 본다. 스스로 찾을 때 실패하면 알리지 않고 앞 상태를 둔다.
+    func checkForUpdate(manual: Bool = false, current: String = Monitor.currentVersion,
+                        latest: () async throws -> ReleaseFeed.Release = { try await ReleaseFeed.latest() }) async {
+        if case .installing = update { return }
+        let before = update
+        if manual { update = .checking }
+        do {
+            let release = try await latest()
+            // 기다리는 사이에 설치가 시작됐으면 그 상태를 덮지 않는다.
+            if case .installing = update { return }
+            update = Updater.isNewer(release.tag, than: current) ? .available(release) : .upToDate
+        } catch {
+            if case .installing = update { return }
+            update = manual ? .failed(Self.message(error, checking: true), nil) : before
+        }
+    }
+
+    /// 새 판을 받아 검증하고 `target`을 바꾼다. 바꿨으면 true다. 다시 켜는 일은 부르는 쪽이 한다.
+    func installUpdate(over target: URL = Bundle.main.bundleURL,
+                       fetch: @escaping (URL) async throws -> Data = { try await ReleaseFeed.fetch($0) }) async -> Bool {
+        guard let release = update.release else { return false }
+        if case .installing = update { return false }
+        // 격리된 위치에서 돌면 받기 전에 멈춘다.
+        if target.path.contains("/AppTranslocation/") {
+            update = .failed(Self.message(UpdateError.translocated), release)
+            return false
+        }
+        update = .installing(release)
+        let name = String(format: Updater.archive, release.version)
+        do {
+            guard let zipURL = release.asset(name), let sumsURL = release.asset("SHA256SUMS"),
+                  let cdhash = Updater.cdhash(release.notes) else { throw UpdateError.missingAsset }
+            let sums = String(decoding: try await fetch(sumsURL), as: UTF8.self)
+            guard let sha256 = Updater.checksum(sums, file: name) else { throw UpdateError.missingAsset }
+            let zip = try await fetch(zipURL)
+            let version = release.version
+            try await Task.detached {
+                try Updater.install(zip: zip, sha256: sha256, cdhash: cdhash, version: version, over: target)
+            }.value
+            update = .none
+            return true
+        } catch {
+            update = .failed(Self.message(error), release)
+            return false
+        }
+    }
+
+    static func message(_ error: Error, checking: Bool = false) -> String {
+        if case .limited = error as? APIError {
+            return "GitHub 요청 한도에 걸렸습니다. 한 시간쯤 뒤에 다시 해 주세요."
+        }
+        if checking { return "새 판을 확인하지 못했습니다. 네트워크를 확인해 주세요." }
+        switch error as? UpdateError {
+        case .missingAsset: return "릴리스에 설치 파일이나 검증 값이 없습니다. 릴리스 페이지에서 받아 주세요."
+        case .badChecksum: return "받은 파일의 SHA-256이 릴리스의 값과 다릅니다. 설치하지 않았습니다."
+        case .badSignature: return "받은 앱의 서명이 릴리스의 값과 다릅니다. 설치하지 않았습니다."
+        case .badVersion: return "받은 앱의 판 번호가 릴리스와 다릅니다. 설치하지 않았습니다."
+        case .unzipFailed: return "받은 파일을 풀지 못했습니다. 릴리스 페이지에서 받아 주세요."
+        case .notWritable: return "앱이 있는 폴더에 쓸 권한이 없습니다. 릴리스 페이지에서 받아 주세요."
+        case .translocated: return "앱을 Applications 폴더로 옮겨 다시 켠 뒤 업데이트해 주세요."
+        case nil: return "새 판을 받지 못했습니다. 네트워크를 확인해 주세요."
+        }
+    }
+}

@@ -6,6 +6,7 @@ struct SettingsView: View {
         .flatMap { NSImage(contentsOf: $0) } ?? NSApp.applicationIconImage ?? NSImage(size: NSSize(width: 48, height: 48))
     @ObservedObject var monitor: Monitor
     var isDemo = false
+    var installUpdate: () -> Void = {}
 
     @State private var accounts: [String] = []
     @State private var accountNote: String?
@@ -341,7 +342,30 @@ struct SettingsView: View {
                     note("\(Format.time(rate.reset))에 한도가 풀립니다.")
                 }
             }
-            LabeledContent("앱 버전", value: Bundle.main.object(forInfoDictionaryKey: "CIGlanceBuild") as? String ?? "?")
+            LabeledContent("앱 버전") {
+                HStack {
+                    Text(Bundle.main.object(forInfoDictionaryKey: "CIGlanceBuild") as? String ?? "?")
+                    Button("업데이트 확인") { Task { await monitor.checkForUpdate(manual: !isDemo) } }
+                        .disabled(isDemo || [.checking].contains(monitor.update) || { if case .installing = monitor.update { return true }; return false }())
+                }
+            }
+            updateState
+        }
+    }
+
+    @ViewBuilder private var updateState: some View {
+        switch monitor.update {
+        case .none: EmptyView()
+        case .checking: note("새 판을 확인하는 중입니다.")
+        case .upToDate: note("최신 판입니다. 하루에 한 번 새 판을 확인합니다.")
+        case .available(let release):
+            HStack {
+                note("새 판 \(release.version)이 있습니다.")
+                Spacer()
+                Button("업데이트") { installUpdate() }
+            }
+        case .installing(let release): note("\(release.version)을 받아 검증하는 중입니다. 끝나면 앱을 다시 켭니다.")
+        case .failed(let text, _): note(text)
         }
     }
 

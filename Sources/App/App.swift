@@ -28,6 +28,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var subscriptions: Set<AnyCancellable> = []
     private let network = NWPathMonitor()
     private var activity: NSObjectProtocol?
+    private var updateChecks: Task<Void, Never>?
+    private var relaunching = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -52,6 +54,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             monitor.$lastContact.compactMap { $0 }.first().sink { [weak self] _ in self?.askForNotifications() }.store(in: &subscriptions)
             watchSystem()
             monitor.start()
+            updateChecks = Task { [monitor] in
+                try? await Task.sleep(for: .seconds(60))
+                while !Task.isCancelled {
+                    await monitor.checkForUpdate()
+                    try? await Task.sleep(for: .seconds(24 * 3600))
+                }
+            }
         }
         openPreviewIfAsked()
     }
@@ -84,7 +93,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             }
             self?.popover.performClose(nil)
             NSWorkspace.shared.open(url)
-        })
+        }, installUpdate: { [weak self] in self?.installUpdate() })
+    }
+
+    private var settingsView: SettingsView {
+        SettingsView(monitor: monitor, isDemo: demo != nil, installUpdate: { [weak self] in self?.installUpdate() })
+    }
+
+    // MARK: - 업데이트
+
+    private func installUpdate() {
+        if demo != nil { return NSLog("데모에서 업데이트") }
+        Task { if await monitor.installUpdate() { relaunch() } }
+    }
+
+    /// 바뀐 앱을 새로 켜고 이 앱은 끝낸다. 새 앱을 켜지 못하면 이 앱을 그대로 둔다.
+    private func relaunch() {
+        guard !relaunching else { return }
+        relaunching = true
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config) { _, error in
+            DispatchQueue.main.async {
+                if let error {
+                    NSLog("새 판을 켜지 못했습니다: %@", "\(error)")
+                    self.relaunching = false
+                    self.monitor.update = .failed("새 판을 설치했지만 다시 켜지 못했습니다. 앱을 끝내고 다시 열어 주세요.", nil)
+                    return
+                }
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
+    /// 검사용. 새 판이 있으면 받아 검증하고 이 앱 자리에 바꿔 넣은 뒤 다시 켠다. 바꾸지 못하면 1로 끝난다.
+    private func checkUpdateInstall() {
+        Task { [self] in
+            await monitor.checkForUpdate(manual: true)
+            print("현재 \(Monitor.currentVersion), 새 판 \(monitor.update.release?.tag ?? "없음")")
+            guard await monitor.installUpdate() else {
+                print("바꾸지 않았다: \(monitor.update)")
+                exit(1)
+            }
+            print("바꿨다. 다시 켠다: \(Bundle.main.bundleURL.path)")
+            relaunch()
+        }
     }
 
     private func drawIcon() {
@@ -145,7 +198,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     @objc func openSettings() {
         popover.performClose(nil)
-        let window = settings ?? makeWindow("CI Glance 설정", SettingsView(monitor: monitor, isDemo: demo != nil))
+        let window = settings ?? makeWindow("CI Glance 설정", settingsView)
         settings = window
         window.center()
         if demo != nil && hasListPreview {
@@ -171,9 +224,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let names = ProcessInfo.processInfo.environment["CIGLANCE_WINDOW"]?.split(separator: ",") ?? []
         hasListPreview = names.contains("list")
         if names.contains("popover-check") { checkPopoverPosition() }
+        if names.contains("update-check") { checkUpdateInstall() }
         if hasListPreview { previews.append(makeWindow("CI Glance 목록", list)) }
         if names.contains("settings") {
-            previews.append(makeWindow("CI Glance 설정", SettingsView(monitor: monitor, isDemo: demo != nil)))
+            previews.append(makeWindow("CI Glance 설정", settingsView))
         }
         monitor.isListVisible = hasListPreview
         previews.forEach { $0.orderBack(nil) }
