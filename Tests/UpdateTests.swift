@@ -89,28 +89,31 @@ func updateTests() async {
 
     var target = oldApp(in: folder)
     equal("SHA-256이 다르면 바꾸지 않는다",
-          installError { try Updater.install(zip: good.zip, sha256: a, cdhash: good.cdhash, version: "9.0.0", over: target) }, .badChecksum)
+          installError { try Updater.install(zip: good.zip, sha256: a, cdhash: good.cdhash, version: "9.0.0", over: target, trust: \.adhoc) }, .badChecksum)
     equal("CDHash가 다르면 바꾸지 않는다",
-          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: hash, version: "9.0.0", over: target) }, .badSignature)
+          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: hash, version: "9.0.0", over: target, trust: \.adhoc) }, .badSignature)
     equal("판 번호가 다르면 바꾸지 않는다",
-          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: good.cdhash, version: "9.0.1", over: target) }, .badVersion)
+          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: good.cdhash, version: "9.0.1", over: target, trust: \.adhoc) }, .badVersion)
     check("실패한 뒤에도 원래 앱이 그대로다", FileManager.default.fileExists(atPath: target.appendingPathComponent("Contents/old").path))
 
     let other = fakeRelease(in: folder, version: "9.0.0", id: "dev.example.Other")
     equal("번들 ID가 다르면 바꾸지 않는다",
-          installError { try Updater.install(zip: other.zip, sha256: sha256(other.zip), cdhash: other.cdhash, version: "9.0.0", over: target) },
+          installError { try Updater.install(zip: other.zip, sha256: sha256(other.zip), cdhash: other.cdhash, version: "9.0.0", over: target, trust: \.adhoc) },
           .badSignature)
     let tampered = fakeRelease(in: folder, version: "9.0.0", tamper: true)
     equal("서명한 뒤 바뀐 앱은 바꾸지 않는다",
-          installError { try Updater.install(zip: tampered.zip, sha256: sha256(tampered.zip), cdhash: tampered.cdhash, version: "9.0.0", over: target) },
+          installError { try Updater.install(zip: tampered.zip, sha256: sha256(tampered.zip), cdhash: tampered.cdhash, version: "9.0.0", over: target, trust: \.adhoc) },
           .badSignature)
     equal("격리된 위치에서 돌면 바꾸지 않는다",
           installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: good.cdhash, version: "9.0.0",
                                              over: URL(fileURLWithPath: "/private/var/folders/x/AppTranslocation/y/d/CIGlance.app")) },
           .translocated)
 
+    equal("0.5.0부터는 ad-hoc 서명을 받지 않는다",
+          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: good.cdhash, version: "9.0.0", over: target) },
+          .badSignature)
     equal("모두 맞으면 바꾼다",
-          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: good.cdhash, version: "9.0.0", over: target) }, nil)
+          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: good.cdhash, version: "9.0.0", over: target, trust: \.adhoc) }, nil)
     equal("바꾼 앱의 판", installedVersion(target), "9.0.0")
     equal("바꾼 앱의 서명", Updater.signature(target)?.cdhash, good.cdhash)
 
@@ -130,7 +133,7 @@ func updateTests() async {
     let next = fakeRelease(in: folder, version: "9.1.0")
     target = oldApp(in: folder)
     var asked: [String] = []
-    let installed = await monitor.installUpdate(over: target) { url in
+    let installed = await monitor.installUpdate(over: target, trust: { $0.adhoc }) { url in
         asked.append(url.lastPathComponent)
         return url.lastPathComponent == "SHA256SUMS" ? Data("\(sha256(next.zip))  CIGlance-9.1.0.zip\n".utf8) : next.zip
     }
@@ -139,7 +142,7 @@ func updateTests() async {
     equal("받은 순서", asked, ["SHA256SUMS", "CIGlance-9.1.0.zip"])
 
     await monitor.checkForUpdate(current: "9.0.0") { release("v9.1.0", notes: "`CDHash=\(next.cdhash)`") }
-    let ok = await monitor.installUpdate(over: target) { url in
+    let ok = await monitor.installUpdate(over: target, trust: { $0.adhoc }) { url in
         url.lastPathComponent == "SHA256SUMS" ? Data("\(sha256(next.zip))  CIGlance-9.1.0.zip\n".utf8) : next.zip
     }
     check("검증이 맞으면 설치한다", ok)
@@ -147,7 +150,7 @@ func updateTests() async {
     equal("설치한 판", installedVersion(target), "9.1.0")
 
     await monitor.checkForUpdate(current: "9.0.0") { release("v9.1.0", assets: ["CIGlance-9.1.0.dmg"]) }
-    let missing = await monitor.installUpdate(over: target) { _ in Data() }
+    let missing = await monitor.installUpdate(over: target, trust: { $0.adhoc }) { _ in Data() }
     check("zip이나 SHA256SUMS가 없으면 받지 않는다", !missing)
     equal("없을 때 알리는 글", monitor.update, .failed(Monitor.message(UpdateError.missingAsset), release("v9.1.0", assets: ["CIGlance-9.1.0.dmg"])))
 }
@@ -173,7 +176,7 @@ func updateEdgeTests() async {
     let linkZip = try! Data(contentsOf: zipURL)
     let target = oldApp(in: folder)
     equal("CIGlance.app이 링크면 바꾸지 않는다",
-          installError { try Updater.install(zip: linkZip, sha256: sha256(linkZip), cdhash: good.cdhash, version: "9.0.0", over: target) },
+          installError { try Updater.install(zip: linkZip, sha256: sha256(linkZip), cdhash: good.cdhash, version: "9.0.0", over: target, trust: \.adhoc) },
           .badSignature)
     check("링크를 거부한 뒤에도 원래 앱이 그대로다", FileManager.default.fileExists(atPath: target.appendingPathComponent("Contents/old").path))
 
@@ -183,14 +186,14 @@ func updateEdgeTests() async {
     monitor.update = .installing(release)
     await monitor.checkForUpdate(current: "9.0.0") { release }
     equal("설치 중에는 확인 결과로 덮지 않는다", monitor.update, .installing(release))
-    let second = await monitor.installUpdate(over: target) { _ in Data() }
+    let second = await monitor.installUpdate(over: target, trust: { $0.adhoc }) { _ in Data() }
     check("설치 중에는 두 번째 설치를 시작하지 않는다", !second)
 
     monitor.update = .available(release)
-    let moved = await monitor.installUpdate(over: URL(fileURLWithPath: "/private/var/folders/x/AppTranslocation/y/d/CIGlance.app")) { url in
+    let moved = await monitor.installUpdate(over: URL(fileURLWithPath: "/private/var/folders/x/AppTranslocation/y/d/CIGlance.app"), fetch: { url in
         check("격리된 위치면 받지 않는다", false, url.absoluteString)
         return Data()
-    }
+    })
     check("격리된 위치면 설치하지 않는다", !moved)
     equal("격리된 위치 안내", monitor.update, .failed(Monitor.message(UpdateError.translocated), release))
 

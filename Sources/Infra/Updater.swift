@@ -49,7 +49,7 @@ enum Updater {
         var developerID = false
     }
 
-    /// ad-hoc 판에서 Developer ID 판으로 넘어가는 다리다. 이 팀의 Developer ID 서명도 받는다.
+    /// 0.5.0부터는 이 팀의 Developer ID 서명만 받는다. 그래서 GitHub 계정만 털려서는 가짜 판을 보낼 수 없다.
     /// `anchor apple generic`이 없으면 스스로 만든 인증서에 같은 팀 ID를 써서 통과할 수 있다.
     static let teamID = "MVVNA3B434"
     static func developerIDRequirement(team: String = teamID) -> String {
@@ -78,7 +78,9 @@ enum Updater {
     }
 
     /// zip의 SHA-256, 앱의 서명과 CDHash, 판 번호가 모두 맞을 때만 `target`을 바꾼다. 하나라도 다르면 손대지 않는다.
-    static func install(zip: Data, sha256: String, cdhash: String, version: String, over target: URL) throws {
+    /// `trust`는 시험이 ad-hoc으로 서명한 가짜 앱을 쓰려고 둔다.
+    static func install(zip: Data, sha256: String, cdhash: String, version: String, over target: URL,
+                        trust: (Signature) -> Bool = \.developerID) throws {
         let digest = SHA256.hash(data: zip).map { String(format: "%02x", $0) }.joined()
         guard digest == sha256.lowercased() else { throw UpdateError.badChecksum }
         // 격리된 채로 연 앱은 읽기 전용 임시 위치에서 돈다.
@@ -97,7 +99,7 @@ enum Updater {
         let app = folder.appendingPathComponent("CIGlance.app")
         // 링크를 옮기면 링크가 가리키는 임시 폴더가 지워져 앱이 사라진다.
         guard (try? app.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { throw UpdateError.badSignature }
-        guard let signature = signature(app), signature.identifier == bundleID, signature.adhoc || signature.developerID,
+        guard let signature = signature(app), signature.identifier == bundleID, trust(signature),
               signature.cdhash == cdhash.lowercased() else { throw UpdateError.badSignature }
         guard let plist = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
               plist["CFBundleShortVersionString"] as? String == version else { throw UpdateError.badVersion }

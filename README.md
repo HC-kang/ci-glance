@@ -14,7 +14,7 @@ Apple Silicon 맥과 macOS 13 이상이 필요하다. 연결에는 [GitHub CLI](
 
 1. [최신 릴리스](https://github.com/HC-kang/ci-glance/releases/latest)에서 `CIGlance-<판>.dmg`를 받아 연다.
 2. CI Glance를 Applications 폴더로 끌어 넣는다.
-3. Applications 폴더에서 CI Glance를 연다. 처음 열 때 macOS가 막으면 시스템 설정의 「개인정보 보호 및 보안」에서 「그래도 열기」를 누른다.
+3. Applications 폴더에서 CI Glance를 연다.
 4. 메뉴 막대에 생긴 아이콘을 누르고, 아래 「연결」대로 계정과 조직을 고른다.
 
 | 라이트 모드 | 다크 모드 |
@@ -23,11 +23,11 @@ Apple Silicon 맥과 macOS 13 이상이 필요하다. 연결에는 [GitHub CLI](
 
 Finder는 아이콘 이름을 라이트 모드에서 검정, 다크 모드에서 흰색으로 그린다. 그래서 dmg 바탕의 이름 줄은 두 색 모두 대비 4.3 이상이 되는 중간 밝기로 칠한다. `scripts/make-dmg-background.swift`가 그림을 만들 때 이 대비를 재고, 4.0보다 낮으면 실패한다.
 
-앱은 Apple 개발자 인증서 없이 ad-hoc으로 서명한다. 그래서 브라우저로 받은 앱은 macOS가 처음 한 번 막는다. 터미널을 쓴다면 「그래도 열기」 대신 `xattr -dr com.apple.quarantine /Applications/CIGlance.app`을 실행해도 된다.
+0.5.0부터 앱은 Developer ID로 서명하고 Apple의 공증을 받는다. 그래서 브라우저로 받아도 macOS가 막지 않는다. 0.4.0 이하는 ad-hoc 서명이라 처음 열 때 시스템 설정의 「개인정보 보호 및 보안」에서 「그래도 열기」를 눌러야 한다.
 
 ### 터미널로 받기
 
-`gh`로 받은 파일에는 macOS가 막는 표시가 붙지 않는다. 앱을 켜 두었으면 먼저 메뉴 막대에서 끝낸다. 새 판으로 바꿀 때도 같은 명령을 쓴다.
+앱을 켜 두었으면 먼저 메뉴 막대에서 끝낸다. 새 판으로 바꿀 때도 같은 명령을 쓴다.
 
 ```bash
 d="$(mktemp -d)"
@@ -39,13 +39,14 @@ open /Applications/CIGlance.app
 
 ### 서명 확인
 
-받은 앱이 릴리스의 빌드와 같은지는 CDHash(서명한 코드의 해시)로 비교한다. 아래 명령이 보여 주는 값은 릴리스 글의 「서명 확인」에 적힌 값과 같아야 한다. 다르면 열지 말고 지운다.
+앱은 `Developer ID Application: Heechan Kang (MVVNA3B434)`로 서명한다. 받은 앱이 릴리스의 빌드와 같은지는 CDHash(서명한 코드의 해시)로 비교한다. 아래 명령이 보여 주는 값은 릴리스 글의 「서명 확인」에 적힌 값과 같아야 한다. 다르면 열지 말고 지운다.
 
 ```bash
-codesign --verify --deep --strict /Applications/CIGlance.app && codesign -dvvv /Applications/CIGlance.app 2>&1 | grep CDHash
+spctl -a -vv /Applications/CIGlance.app
+codesign -dvvv /Applications/CIGlance.app 2>&1 | grep -E '^(CDHash|TeamIdentifier)='
 ```
 
-릴리스 작업은 앱, zip을 푼 앱, dmg 안의 앱이 모두 같은 CDHash인지 비교하고, 다르면 릴리스를 올리지 않는다(`scripts/package.sh`). 같은 검사는 PR마다 돈다.
+`spctl`은 `source=Notarized Developer ID`를 보여야 한다. 릴리스 작업은 앱, zip을 푼 앱, dmg 안의 앱이 모두 같은 CDHash인지, 공증 표가 붙었는지, Gatekeeper가 받는지 보고, 하나라도 아니면 릴리스를 올리지 않는다(`scripts/package.sh`). CDHash 비교는 PR마다 ad-hoc 빌드로도 돈다.
 
 ### 업데이트
 
@@ -53,7 +54,7 @@ codesign --verify --deep --strict /Applications/CIGlance.app && codesign -dvvv /
 
 ![새 판 알림](docs/images/update.png)
 
-앱은 받은 zip의 SHA-256을 릴리스의 `SHA256SUMS`와 비교한다. 그다음 푼 앱의 서명을 검증하고, 번들 ID, ad-hoc 서명, 릴리스 글의 CDHash, 판 번호가 모두 맞을 때만 지금 앱 자리에 바꿔 넣는다. 하나라도 다르면 바꾸지 않고 까닭을 보인다. 이 값들은 모두 같은 릴리스에서 오므로, 릴리스를 올릴 수 있는 GitHub 계정이 털리면 이 검사로는 막지 못한다.
+앱은 받은 zip의 SHA-256을 릴리스의 `SHA256SUMS`와 비교한다. 그다음 푼 앱의 서명을 검증하고, 번들 ID, 서명, 릴리스 글의 CDHash, 판 번호가 모두 맞을 때만 지금 앱 자리에 바꿔 넣는다. 하나라도 다르면 바꾸지 않고 까닭을 보인다. 서명은 Apple이 팀 `MVVNA3B434`에 준 Developer ID 인증서의 것이어야 한다. 0.4.0은 ad-hoc 서명도 받고, 0.5.0부터는 Developer ID 서명만 받는다. 서명 키는 릴리스를 만드는 맥의 키체인에만 있다. 그래서 GitHub 계정만 털려서는 가짜 판을 업데이트로 보낼 수 없다.
 
 업데이트 확인과 받기에는 토큰을 쓰지 않는다. 앱 폴더에 쓸 권한이 없거나 격리된 위치(App Translocation)에서 돌면 바꾸지 않고 릴리스 페이지로 안내한다. 바뀐 것은 [CHANGELOG.md](CHANGELOG.md)에 적는다.
 
@@ -71,11 +72,16 @@ cp -R build/CIGlance.app /Applications/
 
 ### 릴리스 만들기
 
-`VERSION`과 `CHANGELOG.md`를 고쳐 main에 병합한 뒤 같은 판 번호의 태그를 올린다. 그러면 `release.yml`이 시험과 빌드를 하고 zip, dmg, `SHA256SUMS`를 릴리스에 올린다. dmg의 바탕 그림은 `swift scripts/make-dmg-background.swift`로 다시 그린다.
+릴리스는 서명 키가 있는 맥에서만 만든다. `VERSION`과 `CHANGELOG.md`를 고쳐 main에 병합한 뒤, origin/main에 맞춘 작업 트리에서 아래를 실행한다. `scripts/release.sh`는 시험, Developer ID 서명, 앱과 dmg의 공증, CDHash 비교를 하고 태그와 릴리스를 만든다. dmg의 바탕 그림은 `swift scripts/make-dmg-background.swift`로 다시 그린다.
 
 ```bash
-git tag v$(cat VERSION) && git push origin v$(cat VERSION)
+GH_TOKEN="$(gh auth token --user HC-kang)" scripts/release.sh
 ```
+
+키체인에는 아래 두 가지가 있어야 한다.
+
+- 서명 ID `Developer ID Application: Heechan Kang (MVVNA3B434)`
+- 공증 자격 증명 `ciglance-notary`(`xcrun notarytool store-credentials`로 넣은 App Store Connect API 키)
 
 ## 연결
 
@@ -161,7 +167,7 @@ GitHub은 계정마다 시간당 5,000번까지 받는다. 앱은 조건부 요�
 - 레포마다 최근 실행 100개까지만 본다. 그보다 앞선 실패는 아이콘의 수에서도 빠진다.
 - push 없이 시작한 실행(손으로 시작, 예약)은 조용한 레포에서 최대 10분, 실행이 없던 레포에서 최대 30분 늦게 보인다.
 - 알림을 끄는 시간대에 생긴 알림은 나중에 다시 보내지 않는다.
-- 새로 빌드한 앱과 새 릴리스는 서명이 달라진다. 그래서 붙여 넣은 토큰을 쓰면 업데이트할 때마다 macOS가 키체인 접근을 다시 묻는다. `gh`를 쓰면 묻지 않는다.
+- 0.4.0 이하는 ad-hoc 서명이라 판마다 서명이 달라진다. 그래서 붙여 넣은 토큰을 쓰면 업데이트할 때마다 macOS가 키체인 접근을 다시 묻는다. 0.5.0부터는 같은 팀의 서명이라 묻지 않을 것으로 보지만, 아직 확인하지 않았다. `gh`를 쓰면 묻지 않는다.
 
 ## 개발
 
