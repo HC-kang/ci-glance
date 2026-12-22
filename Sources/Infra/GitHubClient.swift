@@ -261,3 +261,29 @@ enum ReleaseFeed {
         return data
     }
 }
+
+/// 실행한 사람의 프로필 사진을 받는다. 공개 그림이라 토큰을 보내지 않는다. GET만 한다.
+enum AvatarFeed {
+    static let host = "avatars.githubusercontent.com"
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.timeoutIntervalForRequest = 15
+        return URLSession(configuration: config)
+    }()
+
+    /// 받은 주소가 사진 호스트의 https 주소일 때만 쓴다. 목록에 작게 보이므로 40px로 받는다.
+    static func url(_ text: String) -> URL? {
+        guard var parts = URLComponents(string: text), parts.scheme == "https", parts.host == host else { return nil }
+        parts.queryItems = (parts.queryItems ?? []).filter { $0.name != "s" } + [URLQueryItem(name: "s", value: "40")]
+        return parts.url
+    }
+
+    static func fetch(_ url: URL) async -> Data? {
+        guard url.scheme == "https", url.host == host,
+              let (data, response) = try? await session.data(from: url),
+              (response as? HTTPURLResponse)?.statusCode == 200, data.count < 200_000 else { return nil }
+        return data
+    }
+}

@@ -103,6 +103,20 @@ func clientTests() async {
     equal("한도 초기화 시각부터는 이전 한도를 쓰지 않는다", expiredRate, nil)
     equal("여러 한도 통 중 가장 적게 남은 것을 본다", usage.rate?.remaining, 1200)
 
+    let rerun = runJSON(5, "failure").replacingOccurrences(of: #""actor":{"login":"dana"},"triggering_actor":null"#, with:
+        #""actor":{"login":"dana","avatar_url":"https://avatars.githubusercontent.com/u/1?v=4"},"triggering_actor":{"login":"noah","avatar_url":"https://avatars.githubusercontent.com/u/2?v=4"}"#)
+    let forged = runJSON(6, "failure").replacingOccurrences(of: #""actor":{"login":"dana"}"#,
+        with: #""actor":{"login":"dana","avatar_url":"https://example.com/u/1?v=4"}"#)
+    FakeGitHub.reset { _ in .init(body: #"{"workflow_runs":[\#(rerun),\#(forged)]}"#) }
+    let people = try? await FakeGitHub.client().runs(owner: "maple-works", repo: "orchard-api", etag: nil)?.value
+    equal("다시 돌린 사람과 그 사람의 사진을 보인다", [people?[0].starter, people?[0].avatar?.absoluteString],
+          ["noah", "https://avatars.githubusercontent.com/u/2?v=4&s=40"])
+    equal("처음 실행한 사람도 함께 적는다", people?[0].starterNote, "실행: dana, 다시 실행: noah")
+    equal("사진 호스트가 아니면 사진을 받지 않는다", [people?[1].starter, people?[1].avatar?.absoluteString], ["dana", nil])
+    equal("http 사진 주소도 받지 않는다", AvatarFeed.url("http://avatars.githubusercontent.com/u/1"), nil)
+    let notAvatar = await AvatarFeed.fetch(URL(string: "https://example.com/u/1")!)
+    equal("다른 호스트에는 요청하지 않는다", notAvatar, nil)
+
     FakeGitHub.reset { _ in .init(status: 304) }
     var unchanged = false
     do { unchanged = try await client.runs(owner: "maple-works", repo: "orchard-api", etag: "W/\"a\"") == nil } catch {}
