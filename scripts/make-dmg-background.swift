@@ -92,7 +92,7 @@ func render(scale: CGFloat) -> NSBitmapImageRep {
     NSBezierPath(roundedRect: pill, xRadius: 17, yRadius: 17).fill()
     ctx.restoreGState()
     text("CI Glance를 Applications 폴더로 끌어 넣으세요", 13, .semibold, rgb(0x1F2328), at: CGPoint(x: W / 2, y: pill.minY + 9), center: true)
-    text("처음 열 때 막히면 시스템 설정 › 개인정보 보호 및 보안에서 「그래도 열기」를 누르세요", 10.5, .medium, rgb(0xFFFFFF, 0.88), at: CGPoint(x: W / 2, y: 30), center: true)
+    text("Developer ID로 서명하고 Apple의 공증을 받은 앱입니다", 10.5, .medium, rgb(0xFFFFFF, 0.88), at: CGPoint(x: W / 2, y: 30), center: true)
 
     NSGraphicsContext.restoreGraphicsState()
     return rep

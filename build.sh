@@ -50,5 +50,10 @@ cat > "$CONTENTS/Info.plist" <<EOF
 </plist>
 EOF
 
-codesign --force --sign - --timestamp=none "$APP_DIR"
+# SIGN_IDENTITY를 주면 그 인증서로 서명한다(scripts/release.sh). 공증에는 hardened runtime과 시각 도장이 있어야 한다.
+if [ -n "${SIGN_IDENTITY:-}" ]; then
+  codesign --force --options runtime --timestamp --sign "$SIGN_IDENTITY" "$APP_DIR"
+else
+  codesign --force --sign - --timestamp=none "$APP_DIR"
+fi
 echo "✓ $APP_DIR ($VERSION, $COMMIT)"

@@ -45,3 +45,12 @@
 - v0.3.0부터 앱이 하루에 한 번 릴리스를 확인하고 스스로 바꾼다. 검증 값(SHA-256, CDHash)은 모두 같은 릴리스에서 온다. 계정이 털리면 막지 못한다. 서명 키를 따로 둘지는 사용자가 정할 일로 남았다.
 - `NSWorkspace.openApplication`으로 켠 앱은 부른 프로세스의 환경 변수를 물려받는다. `CIGLANCE_WINDOW=update-check`가 새 앱으로 넘어가 새 앱이 스스로 끝났다. 다시 켜기 전에 `CIGLANCE_*`를 지운다.
 - 업데이트 코드 파일(`Updater.swift`)은 `/usr/bin/ditto` 하나만 실행할 수 있다. `check-read-only.sh`의 규칙을 바꿀 때는 복사본에 우회 코드를 넣어 검사가 실패하는지 본다.
+
+## Developer ID 서명 (2026-12-22)
+
+- 사용자 결정: 서명 키는 사용자 맥의 키체인에만 둔다. CI에 두지 않는다. 그래서 릴리스는 그 맥에서 `scripts/release.sh`로 만들고, 태그로 돌던 `release.yml`은 지웠다(0.5.0).
+- 키체인: 서명 ID `Developer ID Application: Heechan Kang (MVVNA3B434)`(2028-01-21 만료), 공증 자격 증명 `ciglance-notary`(App Store Connect 팀 키 「CI Glance notary」, 권한 「제품 개발」). Apple Developer Program 멤버십은 매년 갱신해야 한다. 끊기면 공증을 받지 못한다.
+- 업데이터의 서명 기준: 0.3.0은 ad-hoc만, 0.4.0은 ad-hoc과 팀 `MVVNA3B434`의 Developer ID, 0.5.0부터는 Developer ID만 받는다. 팀 ID를 바꾸려면 다리 판을 한 번 더 내야 한다.
+- 요건 문자열에 `anchor apple generic`이 없으면 스스로 만든 인증서에 같은 OU를 써서 통과할 수 있다. Developer ID 판정은 실제 Developer ID 앱(Dia, Orca, Obsidian)에 대 보아 확인했다.
+- Homebrew의 OpenSSL 4로 만든 p12는 `security import`가 MAC 오류로 거부한다. `/usr/bin/openssl`(LibreSSL)로 만든다.
+- 브라우저 작업은 Claude in Chrome이 낫다. 같은 Apple 계정으로 로그인되어 있고, 파일 올리기(`file_upload`)를 할 수 있다. orca computer는 다른 Space의 창이나 파일 고르기 창을 다루지 못했다.

@@ -47,6 +47,7 @@ extension Monitor {
 
     /// 새 판을 받아 검증하고 `target`을 바꾼다. 바꿨으면 true다. 다시 켜는 일은 부르는 쪽이 한다.
     func installUpdate(over target: URL = Bundle.main.bundleURL,
+                       trust: @escaping @Sendable (Updater.Signature) -> Bool = { $0.developerID },
                        fetch: @escaping (URL) async throws -> Data = { try await ReleaseFeed.fetch($0) }) async -> Bool {
         guard let release = update.release else { return false }
         if case .installing = update { return false }
@@ -65,7 +66,7 @@ extension Monitor {
             let zip = try await fetch(zipURL)
             let version = release.version
             try await Task.detached {
-                try Updater.install(zip: zip, sha256: sha256, cdhash: cdhash, version: version, over: target)
+                try Updater.install(zip: zip, sha256: sha256, cdhash: cdhash, version: version, over: target, trust: trust)
             }.value
             update = .none
             return true
