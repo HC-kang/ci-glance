@@ -75,6 +75,12 @@ func statusTests() {
     equal("모두 성공", glance(checked), .good)
     equal("배포를 확인하지 못했으면 모두 성공이라고 하지 않는다", glance(good), .unsure(repos: 0, deploys: 1))
     equal("확인하지 못한 레포가 있으면 모두 성공이라고 하지 않는다", Glance(summary: checked, unsureRepos: 2), .unsure(repos: 2, deploys: 0))
+    equal("SSO 승인이 없어 일부 레포만 받았으면 모두 성공이라고 하지 않는다",
+          [Glance(summary: checked, partial: true)], [.unsure(repos: 0, deploys: 0, partial: true)])
+    equal("빠진 수를 모르면 일부만 확인했다고 쓴다", Glance(summary: checked, unsureRepos: 1, partial: true).text,
+          "일부 레포만 확인했습니다, 새로 확인하지 못한 레포 1개")
+    let pending = Status.Summary(Status.items([main], jobs: [main.id: skipped], rule: rule))
+    equal("수동 배포 대기는 따로 센다", [pending.deployPending, Glance(summary: pending) == .good ? 1 : 0], [1, 1])
     let off = DeployRule(keywords: [], manualBranches: [])
     equal("실패가 있어도 확인하지 못한 레포를 함께 알린다", Glance(summary: some, unsureRepos: 1).text, "실패 1, 도는 중 1, 확인 못 한 레포 1")
     equal("배포 판정을 끄면 배포를 확인하지 않아도 된다", Glance(summary: .init(Status.items([main], jobs: [:], rule: off))), .good)
@@ -94,6 +100,15 @@ func statusTests() {
 
 func alertTests() {
     print("알림 조건")
+    let back = makeRun(2, "success", branch: "develop")
+    equal("회복 알림은 워크플로가 다시 성공했다고만 쓴다", RunAlert.recovered(back).title, "워크플로 다시 성공: \(back.repo)")
+    check("배포를 판정하면 회복 알림에 배포 결과를 모른다고 쓴다",
+          RunAlert.recovered(back).body(rule: rule).hasSuffix("\n배포 결과는 아직 확인하지 않았습니다."))
+    check("배포를 판정하지 않으면 붙이지 않는다",
+          !RunAlert.recovered(back).body(rule: .init(keywords: [], manualBranches: [])).contains("배포 결과"))
+    check("실패 알림과 PR 실행에는 붙이지 않는다",
+          !RunAlert.failed(back).body(rule: rule).contains("배포 결과")
+          && !RunAlert.recovered(makeRun(2, "success", event: "pull_request")).body(rule: rule).contains("배포 결과"))
     func feed(_ steps: [[Run]]) -> [[String]] {
         var memory = AlertMemory()
         return steps.map { memory.observe(repo: "orchard-api", runs: $0, now: t0).map { alert in

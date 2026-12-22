@@ -45,10 +45,20 @@ enum Updater {
         var identifier: String
         var cdhash: String
         var adhoc: Bool
+        /// Apple이 이 팀에 준 Developer ID 인증서로 서명했는가.
+        var developerID = false
+    }
+
+    /// ad-hoc 판에서 Developer ID 판으로 넘어가는 다리다. 이 팀의 Developer ID 서명도 받는다.
+    /// `anchor apple generic`이 없으면 스스로 만든 인증서에 같은 팀 ID를 써서 통과할 수 있다.
+    static let teamID = "MVVNA3B434"
+    static func developerIDRequirement(team: String = teamID) -> String {
+        "anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
+            + " and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"\(team)\""
     }
 
     /// 서명이 온전할 때만 값을 준다. `codesign --verify --deep --strict`와 같은 검사다.
-    static func signature(_ app: URL) -> Signature? {
+    static func signature(_ app: URL, team: String = teamID) -> Signature? {
         var code: SecStaticCode?
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code else { return nil }
         let strict = SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSStrictValidate | kSecCSCheckNestedCode | kSecCSRestrictSymlinks)
@@ -60,7 +70,11 @@ enum Updater {
               let unique = info[kSecCodeInfoUnique as String] as? Data else { return nil }
         let flags = (info[kSecCodeInfoFlags as String] as? NSNumber)?.uint32Value ?? 0
         let adhoc = flags & 0x2 != 0 && info[kSecCodeInfoCertificates as String] == nil  // kSecCodeSignatureAdhoc
-        return Signature(identifier: identifier, cdhash: unique.map { String(format: "%02x", $0) }.joined(), adhoc: adhoc)
+        var requirement: SecRequirement?
+        let developerID = SecRequirementCreateWithString(developerIDRequirement(team: team) as CFString, [], &requirement) == errSecSuccess
+            && SecStaticCodeCheckValidity(code, strict, requirement) == errSecSuccess
+        return Signature(identifier: identifier, cdhash: unique.map { String(format: "%02x", $0) }.joined(), adhoc: adhoc,
+                         developerID: developerID)
     }
 
     /// zip의 SHA-256, 앱의 서명과 CDHash, 판 번호가 모두 맞을 때만 `target`을 바꾼다. 하나라도 다르면 손대지 않는다.
@@ -83,7 +97,7 @@ enum Updater {
         let app = folder.appendingPathComponent("CIGlance.app")
         // 링크를 옮기면 링크가 가리키는 임시 폴더가 지워져 앱이 사라진다.
         guard (try? app.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false else { throw UpdateError.badSignature }
-        guard let signature = signature(app), signature.identifier == bundleID, signature.adhoc,
+        guard let signature = signature(app), signature.identifier == bundleID, signature.adhoc || signature.developerID,
               signature.cdhash == cdhash.lowercased() else { throw UpdateError.badSignature }
         guard let plist = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")),
               plist["CFBundleShortVersionString"] as? String == version else { throw UpdateError.badVersion }

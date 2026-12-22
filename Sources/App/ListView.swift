@@ -27,6 +27,7 @@ struct ListView: View {
                 if monitor.prefs.isConfigured {
                     notices
                     filters
+                    if monitor.prefs.hasFilters { filterScope }
                     if showSearch && picking == nil { searchBar(model.rows.count) }
                 }
             }
@@ -107,7 +108,9 @@ struct ListView: View {
                 } else {
                     HStack(spacing: Style.gap) {
                         if glance == .good { StatusGlyph(state: .success) }
-                        Text(glance.text).font(Style.title)
+                        // 수동 배포 브랜치는 배포를 기다리는 것이 정상이지만, 배포까지 끝났다고 읽히면 안 된다.
+                        let pending = glance == .good ? Status.Summary(monitor.items).deployPending : 0
+                        Text(pending > 0 ? "실행은 모두 성공했습니다, 배포 대기 \(pending)" : glance.text).font(Style.title)
                             .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                     }
                 }
@@ -212,9 +215,22 @@ struct ListView: View {
             Toggle(isOn: $monitor.prefs.mineOnly) {
                 Label("내 실행만", systemImage: "person.crop.circle")
             }.toggleStyle(.button).buttonStyle(ToolButton(active: monitor.prefs.mineOnly))
+            .help("목록과 알림의 범위를 함께 줄입니다")
         }
         .controlSize(.small)
         .padding(.horizontal, Style.gap).padding(.bottom, Style.gap)
+    }
+
+    /// 레포, 브랜치, 내 실행만은 목록과 함께 알림 범위도 줄인다. 검색은 줄이지 않는다.
+    private var filterScope: some View {
+        HStack(spacing: Style.gap) {
+            Image(systemName: "bell").accessibilityHidden(true)
+            Text("알림도 이 범위의 실행만 받습니다.")
+            Spacer(minLength: 4)
+            Button("범위 초기화") { monitor.prefs.clearFilters() }.buttonStyle(.link)
+        }
+        .font(Style.caption).foregroundColor(Style.secondary)
+        .padding(.horizontal, Style.inset).padding(.bottom, Style.gap)
     }
 
     private func filterButton(_ title: String, _ picked: Set<String>, _ target: Picking) -> some View {
@@ -228,7 +244,7 @@ struct ListView: View {
             .frame(maxWidth: 104, alignment: .leading).fixedSize(horizontal: picked.isEmpty, vertical: true)
         }
         .buttonStyle(ToolButton(active: !picked.isEmpty || picking == target))
-        .accessibilityLabel("\(title) 거르기, \(value)")
+        .accessibilityLabel("\(title) 거르기, \(value)").help("목록과 알림의 범위를 함께 줄입니다")
     }
 
     // MARK: - 목록

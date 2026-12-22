@@ -277,7 +277,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         for alert in alerts {
             let content = UNMutableNotificationContent()
             content.title = alert.title
-            content.body = alert.body
+            content.body = alert.body(rule: monitor.prefs.deployRule)
             if case .failed = alert { content.sound = .default }
             if let url = alert.run.url { content.userInfo = ["url": url.absoluteString] }
             let id = "\(alert.run.id)-\(alert.run.attempt)"

@@ -171,7 +171,7 @@ GitHub은 계정마다 시간당 5,000번까지 받는다. 앱은 조건부 요�
 CIGLANCE_DEMO=busy CIGLANCE_WINDOW=list,settings build/CIGlance.app/Contents/MacOS/CIGlance
 ```
 
-`CIGLANCE_DEMO`에는 `busy`, `good`, `offline`, `limited`, `loggedout`, `crowded`(레포 124개), `failures`(실패 20개), `empty`(빈 목록), `setup`(첫 연결), `update`(새 판 알림)를 쓸 수 있다. 데모에서는 실행을 열면 브라우저를 여는 대신 실행 번호만 기록한다. 로그인 항목과 키체인은 변경할 수 없다.
+`CIGLANCE_DEMO`에는 `busy`, `good`, `offline`, `limited`, `loggedout`, `crowded`(레포 124개), `failures`(실패 20개), `empty`(빈 목록), `setup`(첫 연결), `update`(새 판 알림), `filtered`(내 실행만 거른 목록)를 쓸 수 있다. 데모에서는 실행을 열면 브라우저를 여는 대신 실행 번호만 기록한다. 로그인 항목과 키체인은 변경할 수 없다.
 
 앱 아이콘은 `swift scripts/make-icon.swift`로 다시 만든다.
 

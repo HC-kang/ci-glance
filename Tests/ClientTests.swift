@@ -124,6 +124,31 @@ func clientTests() async {
     equal("단계의 시작과 종료 시각을 읽는다", timed?.steps?.first?.completedAt?.timeIntervalSince(timed?.steps?.first?.startedAt ?? .distantPast), 4)
     check("소수점 초가 있는 시각도 읽는다", GitHubClient.date("2027-01-05T01:00:05.250Z") != nil && GitHubClient.date("2027-01-05T01:00:05Z") != nil)
 
+    func jobs(_ count: Int, total: Int?) -> String {
+        let list = (0..<count).map { #"{"id":\#($0),"name":"build \#($0)","status":"completed","conclusion":"success"}"# }
+        return "{\(total.map { "\"total_count\":\($0)," } ?? "")\"jobs\":[\(list.joined(separator: ","))]}"
+    }
+    func pageNumber(_ request: URLRequest) -> String? {
+        URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "page" }?.value
+    }
+    FakeGitHub.reset { request in
+        pageNumber(request) == "1" ? .init(body: jobs(100, total: 101))
+            : .init(body: #"{"total_count":101,"jobs":[{"id":500,"name":"deploy","status":"completed","conclusion":"skipped"}]}"#)
+    }
+    let long = try? await client.jobs(owner: "demo", repo: "sample", run: 1)
+    equal("잡이 100개를 넘으면 다음 쪽의 배포 잡까지 읽는다", [long?.count, long?.last?.id, FakeGitHub.seen.count], [101, 500, 2])
+    FakeGitHub.reset { _ in .init(body: jobs(100, total: 100)) }
+    _ = try? await client.jobs(owner: "demo", repo: "sample", run: 1)
+    equal("잡이 정확히 100개면 한 쪽만 읽는다", FakeGitHub.seen.count, 1)
+    FakeGitHub.reset { request in pageNumber(request) == "1" ? .init(body: jobs(100, total: 150)) : .init(status: 502) }
+    var broke = false
+    do { _ = try await client.jobs(owner: "demo", repo: "sample", run: 1) } catch { broke = true }
+    check("다음 쪽을 읽지 못하면 앞 쪽만으로 판정하지 않는다", broke)
+    FakeGitHub.reset { _ in .init(body: jobs(100, total: 5000)) }
+    broke = false
+    do { _ = try await client.jobs(owner: "demo", repo: "sample", run: 1) } catch { broke = true }
+    equal("잡이 너무 많으면 20쪽에서 멈추고 판정하지 않는다", [broke ? 1 : 0, FakeGitHub.seen.count], [1, 20])
+
     func failure(_ status: Int, _ headers: [String: String] = [:], _ body: String = "{}") -> APIError? {
         GitHubClient.failure(status: status, headers: { headers[$0] }, body: Data(body.utf8), now: t0)
     }
@@ -163,9 +188,10 @@ func monitorTests() async {
     var clock = Date()
     var tokens = 0, runs = [runJSON(1, "success")], mode = FakeGitHub.Reply(), alerts: [String] = []
     /// 경로에 이 글자가 있으면 이 상태로 답한다.
-    var broken: (part: String, status: Int)?, deploy = "skipped", limit = 5000, pushed = "2027-01-05T00:00:00Z"
+    var broken: (part: String, status: Int)?, deploy = "skipped", limit = 5000, pushed = "2027-01-05T00:00:00Z", sso: String?
     func serve() {
         let body = "{\"workflow_runs\":[\(runs.joined(separator: ","))]}", mode = mode, broken = broken, deploy = deploy, pushed = pushed
+        let sso = sso
         let rate = ["X-RateLimit-Limit": "5000", "X-RateLimit-Remaining": "\(limit)", "X-RateLimit-Reset": "\(Int(clock.timeIntervalSince1970) + 1800)"]
         FakeGitHub.reset { request in
             if mode.status != 200 || mode.error != nil { return mode }
@@ -173,7 +199,10 @@ func monitorTests() async {
             if let broken, path.hasSuffix(broken.part) { return .init(status: broken.status) }
             if path == "/user" { return .init(body: #"{"login":"dana"}"#) }
             if path.hasSuffix("/repos") {
-                return .init(body: #"[{"name":"orchard-api","pushed_at":"\#(pushed)"},{"name":"secret-box"},{"name":"tide-web"},{"name":"attic","archived":true}]"#)
+                // 304에는 SSO 머리말을 붙이지 않는다. 앞 쪽의 경고를 기억해야 한다.
+                let tag = "\"repos-\(sso ?? "")\""
+                if request.value(forHTTPHeaderField: "If-None-Match") == tag { return .init(status: 304) }
+                return .init(headers: (sso.map { ["X-GitHub-SSO": $0] } ?? [:]).merging(["ETag": tag]) { $1 }, body: #"[{"name":"orchard-api","pushed_at":"\#(pushed)"},{"name":"secret-box"},{"name":"tide-web"},{"name":"attic","archived":true}]"#)
             }
             if path.contains("secret-box") { return .init(status: 403) }
             if path.contains("tide-web") { return .init(body: #"{"workflow_runs":[]}"#) }
@@ -205,7 +234,7 @@ func monitorTests() async {
     equal("확인한 뒤 새 실패가 없으면 확인함만 보인다", monitor.glance.text, "새로 볼 것이 없습니다, 확인함 1")
     runs = [runJSON(2, "success"), runJSON(1, "failure")]
     await cycle()
-    equal("확인한 실패가 다시 성공해도 알린다", alerts, ["다시 성공: orchard-api"])
+    equal("확인한 실패가 다시 성공해도 알린다", alerts, ["워크플로 다시 성공: orchard-api"])
     equal("성공했지만 배포하지 않은 실행을 구분한다", monitor.glance, .busy(failed: 0, running: 0, undeployed: 1, waiting: 0))
     await cycle()
     equal("끝난 실행의 잡은 한 번만 읽는다", FakeGitHub.count("/jobs"), 0)
@@ -256,17 +285,32 @@ func monitorTests() async {
     broken = nil
     await cycle()
     equal("다시 답이 오면 풀린다", monitor.glance, .good)
+    broken = ("/orchard-api/actions/runs", 403)
+    await cycle()
+    equal("성공 뒤 처음 거부되면 바로 모두 성공이라고 하지 않는다", [monitor.glance], [.unsure(repos: 1, deploys: 0)])
+    broken = nil
+    await cycle()
+    sso = "partial-results"
+    await cycle()
+    equal("SSO로 일부 레포만 받으면 모두 성공이라고 하지 않는다", [monitor.glance], [.unsure(repos: 0, deploys: 0, partial: true)])
+    await cycle()
+    equal("레포 목록이 304여도 일부만 받았다는 것을 기억한다",
+          [monitor.glance == .unsure(repos: 0, deploys: 0, partial: true) ? 1 : 0, FakeGitHub.count("/orgs/")], [1, 1])
+    sso = nil
+    await cycle()
+    equal("레포 목록을 다시 다 받으면 풀린다", monitor.glance, .good)
 
     alerts = []
     runs = [runJSON(11, "failure")]
     await cycle()
     broken = ("/orchard-api/actions/runs", 404)
     await cycle(after: 60)
-    equal("404가 한 번 왔다고 실패를 지우지 않는다", monitor.glance, .busy(failed: 1, running: 0, undeployed: 0, waiting: 0))
+    equal("404가 한 번 왔다고 실패를 지우지 않고, 확인하지 못한 레포로 센다",
+          monitor.glance, .busy(failed: 1, running: 0, undeployed: 0, waiting: 0, unsure: 1))
     broken = nil
     runs = [runJSON(12, "success")]
     await cycle()
-    equal("그 뒤의 회복도 알린다", alerts, ["실패: orchard-api", "다시 성공: orchard-api"])
+    equal("그 뒤의 회복도 알린다", alerts, ["실패: orchard-api", "워크플로 다시 성공: orchard-api"])
     broken = ("/orchard-api/actions/runs", 502)
     await cycle()
     await cycle()

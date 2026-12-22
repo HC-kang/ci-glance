@@ -96,6 +96,8 @@ struct Demo {
         case "limited":
             trouble = .limited(until: clock + 1200)
             usage.rate = .init(limit: 5000, remaining: 214, reset: clock + 1200)
+        case "filtered":
+            prefs.mineOnly = true
         case "update":
             update = .available(.init(tag: "v9.0.0", notes: "", assets: []))
         case "loggedout":
