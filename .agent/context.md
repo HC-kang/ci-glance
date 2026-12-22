@@ -54,3 +54,5 @@
 - 요건 문자열에 `anchor apple generic`이 없으면 스스로 만든 인증서에 같은 OU를 써서 통과할 수 있다. Developer ID 판정은 실제 Developer ID 앱(Dia, Orca, Obsidian)에 대 보아 확인했다.
 - Homebrew의 OpenSSL 4로 만든 p12는 `security import`가 MAC 오류로 거부한다. `/usr/bin/openssl`(LibreSSL)로 만든다.
 - 브라우저 작업은 Claude in Chrome이 낫다. 같은 Apple 계정으로 로그인되어 있고, 파일 올리기(`file_upload`)를 할 수 있다. orca computer는 다른 Space의 창이나 파일 고르기 창을 다루지 못했다.
+- 실수(2026-12-22): 0.4.0을 다리 판으로 냈지만, 업데이터는 `releases/latest` 하나만 읽는다. 그래서 0.4.0이 latest였던 약 1시간 안에 넘어가지 못한 0.3.0 사용자는 0.5.0을 받고 「서명이 다르다」로 실패한다. 설치는 하지 않으므로 안전하지만, dmg로 한 번 직접 받아야 한다. 다음에 서명 기준을 바꿀 때는 다리 판을 내고 사용자가 넘어갈 때까지(하루 한 번 확인하므로 며칠) 기다린 뒤 다음 판을 낸다.
+- v0.5.0은 `scripts/release.sh`로 냈다(1분 50초). 공식 v0.4.0 앱이 `update-check`로 v0.5.0을 받아 바꾸고 다시 켜는 것을 확인했다. 사용자의 /Applications 앱은 v0.3.0이라 직접 v0.5.0으로 바꿨다.
