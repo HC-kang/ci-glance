@@ -18,6 +18,16 @@ struct Run: Equatable, Identifiable {
     var actor: String?
     var triggeredBy: String?
     var url: URL?
+    /// 이 시도를 시작한 사람의 프로필 사진. avatars.githubusercontent.com의 https 주소만 둔다.
+    var avatar: URL?
+
+    /// 이 시도를 시작한 사람. 다시 돌린 실행은 처음 실행한 사람과 다를 수 있다.
+    var starter: String? { triggeredBy ?? actor }
+    var starterNote: String? {
+        guard let starter else { return nil }
+        guard let actor, actor.caseInsensitiveCompare(starter) != .orderedSame else { return "실행: \(starter)" }
+        return "실행: \(actor), 다시 실행: \(starter)"
+    }
 
     var reviewKey: String { "\(id):\(attempt)" }
     var isCompleted: Bool { status == "completed" }
@@ -79,7 +89,11 @@ struct JobPage: Decodable {
     var total: Int?
     private enum CodingKeys: String, CodingKey { case jobs, total = "total_count" }
 }
-struct Account: Decodable { var login: String }
+struct Account: Decodable {
+    private enum CodingKeys: String, CodingKey { case login, avatar = "avatar_url" }
+    var login: String
+    var avatar: String?
+}
 
 extension Run: Decodable {
     private enum Key: String, CodingKey {
@@ -109,8 +123,11 @@ extension Run: Decodable {
         let created = try c.decode(Date.self, forKey: .createdAt)
         startedAt = try c.decodeIfPresent(Date.self, forKey: .runStartedAt) ?? created
         updatedAt = try c.decode(Date.self, forKey: .updatedAt)
-        actor = try c.decodeIfPresent(Account.self, forKey: .actor)?.login
-        triggeredBy = try c.decodeIfPresent(Account.self, forKey: .triggeringActor)?.login
+        let actorAccount = try c.decodeIfPresent(Account.self, forKey: .actor)
+        let trigger = try c.decodeIfPresent(Account.self, forKey: .triggeringActor)
+        actor = actorAccount?.login
+        triggeredBy = trigger?.login
+        avatar = (trigger ?? actorAccount)?.avatar.flatMap(AvatarFeed.url)
         url = try c.decodeIfPresent(String.self, forKey: .htmlUrl).flatMap(GitHubLink.url)
         let base = try c.decode(RepoRef.self, forKey: .repository)
         repo = base.name

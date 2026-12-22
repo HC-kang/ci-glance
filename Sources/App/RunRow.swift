@@ -29,7 +29,8 @@ struct RunRow: View, Equatable {
                 }
                 .accessibilityLabel("\(run.repo), \(run.branch), \(run.shortTitle), 잡 \(isOpen ? "접기" : "펼치기")")
                 Button { run.url.map(openLink) } label: { summary }
-                    .help("\(run.repo) / \(run.branch)\n\(run.workflow): \(run.title)\nGitHub에서 실행 열기").disabled(run.url == nil)
+                    .help(["\(run.repo) / \(run.branch)", "\(run.workflow): \(run.title)", run.starterNote, "GitHub에서 실행 열기"]
+                        .compactMap { $0 }.joined(separator: "\n")).disabled(run.url == nil)
                     .accessibilityLabel(spoken)
                     .accessibilityHint("GitHub 실행 페이지를 엽니다")
                     .accessibilityActions {
@@ -90,8 +91,18 @@ struct RunRow: View, Equatable {
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
-                Text("\(run.workflow): \(run.shortTitle)").font(Style.detail).foregroundColor(Style.secondary)
-                    .lineLimit(isOpen ? nil : 1).truncationMode(.middle)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if let starter = run.starter {
+                        HStack(spacing: 4) {
+                            Avatar(url: run.avatar).alignmentGuide(.firstTextBaseline) { $0.height * 0.78 }
+                            Text(starter).fontWeight(.medium).foregroundColor(.primary.opacity(0.75)).lineLimit(1).truncationMode(.tail)
+                        }
+                        .frame(maxWidth: 120, alignment: .leading).fixedSize()
+                    }
+                    Text("\(run.workflow): \(run.shortTitle)")
+                        .lineLimit(isOpen ? nil : 1).truncationMode(.middle)
+                }
+                .font(Style.detail).foregroundColor(Style.secondary)
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: Style.tight) {
@@ -133,7 +144,7 @@ struct RunRow: View, Equatable {
     }
 
     private var spoken: String {
-        [stateText, run.repo, run.branch, run.workflow, run.title, time, run.duration.map(Format.duration)]
+        [stateText, run.repo, run.branch, run.workflow, run.title, run.starterNote, time, run.duration.map(Format.duration)]
             .compactMap { $0 }.joined(separator: ", ")
     }
 }
@@ -201,5 +212,46 @@ private struct LogBox: View {
         .frame(height: 170)
         .background(Style.surface, in: RoundedRectangle(cornerRadius: Style.radius))
 
+    }
+}
+
+/// 실행한 사람의 프로필 사진. 받기 전이나 받지 못하면 사람 모양을 보인다.
+struct Avatar: View {
+    let url: URL?
+    @State private var image: NSImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().interpolation(.high)
+            } else {
+                Image(systemName: "person.crop.circle.fill").resizable().foregroundColor(Style.secondary.opacity(0.6))
+            }
+        }
+        .frame(width: 14, height: 14).clipShape(Circle())
+        .accessibilityHidden(true)
+        .task(id: url) { image = await AvatarCache.shared.image(url) }
+    }
+}
+
+/// 같은 사람의 사진은 한 번만 받는다. 사람 수만큼만 쌓이고, 앱을 끄면 사라진다.
+@MainActor
+final class AvatarCache {
+    static let shared = AvatarCache()
+    // ponytail: 사람 수에 상한이 없다. 수천 명이 실행하는 조직이면 오래된 것부터 지운다.
+    private var images: [URL: NSImage] = [:]
+    private var loading: [URL: Task<Data?, Never>] = [:]
+
+    func image(_ url: URL?) async -> NSImage? {
+        guard let url else { return nil }
+        if let image = images[url] { return image }
+        let task = loading[url] ?? Task { await AvatarFeed.fetch(url) }
+        loading[url] = task
+        let data = await task.value
+        loading[url] = nil
+        if let image = images[url] { return image }
+        guard let image = data.flatMap(NSImage.init(data:)) else { return nil }
+        images[url] = image
+        return image
     }
 }
