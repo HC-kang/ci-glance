@@ -1,4 +1,5 @@
 import CryptoKit
+import Security
 import Foundation
 
 @discardableResult
@@ -81,7 +82,10 @@ func updateTests() async {
     let good = fakeRelease(in: folder, version: "9.0.0")
     let signature = Updater.signature(folder.appendingPathComponent("CIGlance.app"))
     equal("Security로 읽은 CDHash가 codesign과 같다", signature?.cdhash, good.cdhash)
-    check("ad-hoc 서명으로 읽는다", signature?.adhoc == true)
+    check("ad-hoc 서명으로 읽는다", signature?.adhoc == true && signature?.developerID == false)
+    var requirement: SecRequirement?
+    check("Developer ID 요건 글이 맞다",
+          SecRequirementCreateWithString(Updater.developerIDRequirement() as CFString, [], &requirement) == errSecSuccess)
 
     var target = oldApp(in: folder)
     equal("SHA-256이 다르면 바꾸지 않는다",
