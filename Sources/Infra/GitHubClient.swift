@@ -82,9 +82,17 @@ actor GitHubClient {
             .map { Page(value: $0.value.workflowRuns, etag: $0.etag, partial: $0.partial) }
     }
 
+    /// 배포 잡이 둘째 쪽 뒤에 있을 수 있어 끝 쪽까지 읽는다. 중간에 실패하면 던져서 배포를 확인하지 못한 것으로 둔다.
     func jobs(owner: String, repo: String, run: Int) async throws -> [Job] {
-        try await page("/repos/\(owner)/\(repo)/actions/runs/\(run)/jobs", query: ["per_page": "100"], as: JobPage.self)!
-            .value.jobs
+        var all: [Job] = []
+        // ponytail: 20쪽(잡 2000개)에서 멈춘다. 그보다 큰 실행은 배포를 확인하지 못한 것으로 둔다.
+        for number in 1...20 {
+            let page = try await page("/repos/\(owner)/\(repo)/actions/runs/\(run)/jobs",
+                                      query: ["per_page": "100", "page": "\(number)"], as: JobPage.self)!.value
+            all += page.jobs
+            if page.jobs.count < 100 || all.count >= (page.total ?? all.count) { return all }
+        }
+        throw APIError.badData
     }
 
     func log(owner: String, repo: String, job: Job, step: Job.Step?) async throws -> String {

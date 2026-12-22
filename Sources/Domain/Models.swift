@@ -74,7 +74,11 @@ struct RunPage: Decodable {
     private enum CodingKeys: String, CodingKey { case workflowRuns = "workflow_runs" }
     var workflowRuns: [Run]
 }
-struct JobPage: Decodable { var jobs: [Job] }
+struct JobPage: Decodable {
+    var jobs: [Job]
+    var total: Int?
+    private enum CodingKeys: String, CodingKey { case jobs, total = "total_count" }
+}
 struct Account: Decodable { var login: String }
 
 extension Run: Decodable {

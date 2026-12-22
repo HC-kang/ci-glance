@@ -81,6 +81,7 @@ final class Monitor: ObservableObject {
     private var deployFailures: [RunKey: Date] = [:]
     private var listTags: [Int: String] = [:]
     private var listPages: [Int: [Repo]] = [:]
+    private var listPartial: [Int: Bool] = [:]
     private var listTriedAt = Date.distantPast
     private var waitUntil = Date.distantPast
     private var networkFailures = 0
@@ -176,7 +177,8 @@ final class Monitor: ObservableObject {
     func isUnsure(_ state: Watched) -> Bool {
         guard isPicked(state) else { return false }
         guard let checked = state.checkedAt else { return state.failures + state.denials > 0 && !state.denied }
-        if state.denied { return true }
+        // 한 번 거부된 레포도 앞 결과가 지금도 맞는지 모른다.
+        if state.denials > 0 { return true }
         let factor = Schedule.slowdown(usage.rate, now: now()) ?? 4
         // 레포가 바빠지거나 조용해지면 간격이 바뀐다. 긴 쪽으로 보아야 다음 확인 전에 낡았다고 하지 않는다.
         let limit = state.failures >= 3 ? 150 : max(state.interval, interval(state)) * factor * 1.5 + 120
@@ -192,7 +194,7 @@ final class Monitor: ObservableObject {
 
     var glance: Glance {
         Glance(summary: Status.Summary(items), configured: prefs.isConfigured, lost: isLost, loading: isLoading,
-               unsureRepos: unsureRepos.count).withHidden(prefs.hidden.count)
+               unsureRepos: unsureRepos.count, partial: ssoPartial).withHidden(prefs.hidden.count)
     }
 
     private func isPicked(_ state: Watched) -> Bool { prefs.repos.isEmpty || prefs.repos.contains(state.repo.name) }
@@ -231,7 +233,7 @@ final class Monitor: ObservableObject {
         client = nil
         runsChanged()
         watched = [:]; details = [:]; logs = [:]; expanded = []
-        deployJobs = [:]; deployFailures = [:]; listTags = [:]; listPages = [:]
+        deployJobs = [:]; deployFailures = [:]; listTags = [:]; listPages = [:]; listPartial = [:]
         memory = AlertMemory()
         trouble = nil; lastContact = nil; login = ""; usage = .init()
         ssoPartial = false; listLoaded = false; tokenRetried = false
@@ -363,7 +365,6 @@ final class Monitor: ObservableObject {
         listTriedAt = now()
         let isUser = prefs.owner.caseInsensitiveCompare(login) == .orderedSame
         var number = 1
-        var partial = false
         while true {
             let page = try await client.repos(owner: prefs.owner, isUser: isUser, page: number, etag: listTags[number])
             try stillCurrent(generation)
@@ -371,13 +372,15 @@ final class Monitor: ObservableObject {
             if let page {
                 listPages[number] = page.value
                 listTags[number] = page.etag
-                partial = partial || page.partial
-                ssoPartial = partial
+                listPartial[number] = page.partial
             }
             if (listPages[number]?.count ?? 0) < 100 { break }
             number += 1
         }
         listPages = listPages.filter { $0.key <= number }
+        listPartial = listPartial.filter { $0.key <= number }
+        let partial = listPartial.values.contains(true)
+        if partial != ssoPartial { ssoPartial = partial }
         let repos = listPages.values.flatMap { $0 }.filter { $0.archived != true && $0.disabled != true }
         let names = Set(repos.map(\.name))
         for name in watched.keys where !names.contains(name) {

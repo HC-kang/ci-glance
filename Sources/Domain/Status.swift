@@ -119,7 +119,7 @@ enum Status {
     }
 
     struct Summary: Equatable {
-        var failed = 0, running = 0, undeployed = 0, waiting = 0, deployUnknown = 0, total = 0, reviewed = 0
+        var failed = 0, running = 0, undeployed = 0, waiting = 0, deployPending = 0, deployUnknown = 0, total = 0, reviewed = 0
 
         init(_ items: [Item]) {
             running = items.filter(\.isActive).count
@@ -131,6 +131,7 @@ enum Status {
                 case .failed: failed += 1
                 case .undeployed: undeployed += 1
                 case .waiting: waiting += 1
+                case .deployPending: deployPending += 1
                 default: break
                 }
             }
@@ -158,9 +159,11 @@ enum Glance: Equatable {
     indirect case hidden(Int, alongside: Glance)
     case busy(failed: Int, running: Int, undeployed: Int, waiting: Int, unsure: Int = 0)
     /// 나쁜 결과는 없지만, 확인하지 못한 것이 있어 모두 성공이라고 할 수 없다.
-    case unsure(repos: Int, deploys: Int)
+    /// `partial`은 SSO 승인을 받지 않아 레포 목록의 일부만 받은 것이다. 빠진 수는 모른다.
+    case unsure(repos: Int, deploys: Int, partial: Bool = false)
 
-    init(summary: Status.Summary, configured: Bool = true, lost: Bool = false, loading: Bool = false, unsureRepos: Int = 0) {
+    init(summary: Status.Summary, configured: Bool = true, lost: Bool = false, loading: Bool = false, unsureRepos: Int = 0,
+         partial: Bool = false) {
         if !configured {
             self = .setup
         } else if lost {
@@ -170,8 +173,8 @@ enum Glance: Equatable {
                          undeployed: summary.undeployed, waiting: summary.waiting, unsure: unsureRepos)
         } else if loading {
             self = .loading
-        } else if unsureRepos + summary.deployUnknown > 0 {
-            self = .unsure(repos: unsureRepos, deploys: summary.deployUnknown)
+        } else if unsureRepos + summary.deployUnknown > 0 || partial {
+            self = .unsure(repos: unsureRepos, deploys: summary.deployUnknown, partial: partial)
         } else {
             self = summary.total == 0 ? .quiet : .good
         }
@@ -223,9 +226,10 @@ enum Glance: Equatable {
         case .loading: return "처음 불러오는 중입니다"
         case .quiet: return "최근 실행이 없습니다"
         case .good: return "모두 성공했습니다"
-        case let .unsure(repos, deploys):
-            return [("새로 확인하지 못한 레포", repos), ("배포를 확인하지 못한 실행", deploys)]
-                .filter { $0.1 > 0 }.map { "\($0.0) \($0.1)개" }.joined(separator: ", ")
+        case let .unsure(repos, deploys, partial):
+            return ((partial ? ["일부 레포만 확인했습니다"] : []) +
+                    [("새로 확인하지 못한 레포", repos), ("배포를 확인하지 못한 실행", deploys)]
+                .filter { $0.1 > 0 }.map { "\($0.0) \($0.1)개" }).joined(separator: ", ")
         case let .busy(failed, running, undeployed, waiting, unsure):
             return [("실패", failed), ("도는 중", running), ("배포 안 됨", undeployed), ("승인 대기", waiting),
                     ("확인 못 한 레포", unsure)]
