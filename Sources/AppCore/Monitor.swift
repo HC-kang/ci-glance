@@ -46,11 +46,14 @@ final class Monitor: ObservableObject {
     @Published private(set) var details: [RunKey: JobsState] = [:]
     @Published private(set) var logs: [Int: LogState] = [:]
     @Published private(set) var expanded: Set<Int> = []
+    /// 펼친 레포의 `Gap.id`.
+    @Published var expandedGaps: Set<String> = []
     /// 사용자가 누른 확인이 끝나지 않았는가.
     @Published private(set) var isChecking = false
     @Published var prefs: Prefs { didSet { if prefs != oldValue { prefsChanged(from: oldValue) } } }
 
     var onAlert: ([RunAlert]) -> Void = { _ in }
+    var onOverdue: ([Gap]) -> Void = { _ in }
     /// 지난 실행을 몇 개까지 보이는가. 목록을 닫으면 처음 값으로 돌아간다.
     @Published var historyLimit = RunList.historyLimit
     /// 앱의 새 판. `Updates.swift`가 다룬다.
@@ -76,6 +79,10 @@ final class Monitor: ObservableObject {
         itemCache = nil
         needsJobCleanup = true
     }
+
+    private var releases: [String: ReleaseState] = [:]
+    private var gapCache: (gaps: [Gap], covered: Set<String>)?
+    private var overdueMemory = OverdueMemory()
 
     private var deployJobs: [RunKey: [Job]] = [:]
     private var deployFailures: [RunKey: Date] = [:]
@@ -112,6 +119,11 @@ final class Monitor: ObservableObject {
         prefs.reviews[item.run.reviewKey] = item.reviewed ? nil : now()
     }
 
+    func toggleReview(_ gap: Gap) {
+        guard gaps.contains(gap) else { return }
+        prefs.reviews[gap.reviewKey] = gap.reviewed ? nil : now()
+    }
+
     nonisolated static func readToken(_ prefs: Prefs) async throws -> String {
         switch prefs.method {
         case .gh: return try await GH.token(account: prefs.account, path: prefs.ghPath)
@@ -142,8 +154,61 @@ final class Monitor: ObservableObject {
 
     /// 확인한 실행도 남겨서 지난 실행의 잡을 읽는 범위가 바뀌지 않게 한다.
     var shownItems: [Status.Item] {
-        RunList.visible(items, limit: historyLimit)
+        RunList.visible(RunList.listed(items, covered: coveredBranches), limit: historyLimit)
     }
+
+    // MARK: - 운영에 안 나간 변경
+
+    /// 거르기 전의 것. 알림의 기억은 화면의 필터와 상관없이 이어져야 한다.
+    private var allGaps: (gaps: [Gap], covered: Set<String>) {
+        guard prefs.watchReleases else { return ([], []) }
+        if let gapCache { return gapCache }
+        let names = Prefs.list(prefs.releaseEnvironments), ignore = Prefs.list(prefs.releaseIgnore)
+        var gaps: [Gap] = [], covered = Set<String>()
+        for state in watched.values where isPicked(state) {
+            let name = state.repo.name
+            guard let release = releases[name] else { continue }
+            gaps += release.gaps(repo: name, environments: names, ignore: ignore)
+            if release.isJudged { for track in release.tracks.values where track.comparison != nil { covered.insert("\(name)/\(track.branch)") } }
+        }
+        for index in gaps.indices { gaps[index].reviewed = prefs.reviews[gaps[index].reviewKey] != nil }
+        // 오래 기다린 것부터. 셀 수 없는 것은 끝에 둔다.
+        func order(_ gap: Gap) -> Date { gap.diverged ? .distantFuture : gap.since ?? .distantFuture }
+        gaps.sort { (order($0), $0.id) < (order($1), $1.id) }
+        gapCache = (gaps, covered)
+        return (gaps, covered)
+    }
+
+    var gaps: [Gap] {
+        allGaps.gaps.filter(accepts)
+    }
+    /// 운영 배포를 판정한 「레포/브랜치」. 이 브랜치의 「배포 대기」는 레포 묶음이 대신한다.
+    var coveredBranches: Set<String> { allGaps.covered }
+    var reviewedGaps: [Gap] { gaps.filter(\.reviewed) }
+
+    private func accepts(_ gap: Gap) -> Bool {
+        (prefs.branches.isEmpty || prefs.branches.contains(gap.branch))
+            && (!prefs.mineOnly || gap.people.contains(login.lowercased()))
+    }
+
+    func isOverdue(_ gap: Gap) -> Bool { gap.isOverdue(days: prefs.releaseDays, now: now()) }
+    var overdueCount: Int { gaps.filter { !$0.reviewed && isOverdue($0) }.count }
+    /// 배포해야 하지만 아직 정한 날이 지나지 않은 레포의 수.
+    var freshCount: Int { gaps.filter { !$0.reviewed && !$0.ignorable && !$0.diverged && !isOverdue($0) }.count }
+
+    /// 운영 배포를 읽지 못한 레포. 앞서 읽은 것이 있으면 목록에는 남아 있다.
+    var unsureReleases: [String] {
+        guard prefs.watchReleases else { return [] }
+        return watched.values.filter { isPicked($0) && !$0.denied && releases[$0.repo.name]?.failures ?? 0 >= 2 }.map(\.repo.name).sorted()
+    }
+    /// 운영 배포를 판정한 레포와, 운영 배포 기록이 없는 레포의 수.
+    var releaseCounts: (judged: Int, none: Int) {
+        let states = watched.values.filter(isPicked).compactMap { releases[$0.repo.name] }.filter { $0.environments != nil && $0.failures == 0 }
+        let judged = states.filter(\.isJudged).count
+        return (judged, states.count - judged)
+    }
+
+    // MARK: - 상태
 
     var repoNames: [String] { watched.keys.sorted() }
     /// 여러 레포에서 쓰는 브랜치가 먼저 온다.
@@ -193,7 +258,10 @@ final class Monitor: ObservableObject {
     }
 
     var glance: Glance {
-        Glance(summary: Status.Summary(items), configured: prefs.isConfigured, lost: isLost, loading: isLoading,
+        var summary = Status.Summary(items)
+        summary.overdue = overdueCount
+        summary.reviewed += reviewedGaps.count
+        return Glance(summary: summary, configured: prefs.isConfigured, lost: isLost, loading: isLoading,
                unsureRepos: unsureRepos.count, partial: ssoPartial).withHidden(prefs.hidden.count)
     }
 
@@ -224,6 +292,7 @@ final class Monitor: ObservableObject {
         tokenRetried = false
         isChecking = true
         for name in watched.keys { watched[name]?.triedAt = nil }
+        for name in releases.keys { releases[name]?.triedAt = nil }
         start()
     }
 
@@ -232,8 +301,9 @@ final class Monitor: ObservableObject {
         loop?.cancel()
         client = nil
         runsChanged()
-        watched = [:]; details = [:]; logs = [:]; expanded = []
+        watched = [:]; details = [:]; logs = [:]; expanded = []; expandedGaps = []
         deployJobs = [:]; deployFailures = [:]; listTags = [:]; listPages = [:]; listPartial = [:]
+        releases = [:]; gapCache = nil; overdueMemory = OverdueMemory()
         memory = AlertMemory()
         trouble = nil; lastContact = nil; login = ""; usage = .init()
         ssoPartial = false; listLoaded = false; tokenRetried = false
@@ -245,7 +315,12 @@ final class Monitor: ObservableObject {
 
     private func prefsChanged(from old: Prefs) {
         itemCache = nil
+        gapCache = nil
         if old.repos != prefs.repos { needsJobCleanup = true }
+        if old.releaseRule != prefs.releaseRule {
+            overdueMemory = OverdueMemory()
+            for name in releases.keys { releases[name]?.triedAt = nil }
+        }
         guard !isDemo else { return }
         prefs.save(defaults)
         if (old.method, old.account, old.ghPath, old.owner) != (prefs.method, prefs.account, prefs.ghPath, prefs.owner) {
@@ -254,6 +329,7 @@ final class Monitor: ObservableObject {
             for (name, state) in watched where !isPicked(state) {
                 watched[name] = Watched(repo: state.repo)
                 memory.forget(repo: name)
+                overdueMemory.forget(repo: name)
             }
             start()
         }
@@ -274,7 +350,10 @@ final class Monitor: ObservableObject {
             try await refreshRuns(client)
             try await refreshDeploys(client)
             await refreshDetails(client)
+            // 요청이 많아 실행과 알림보다 뒤에 둔다.
+            try await refreshReleases(client)
             try stillCurrent(generation)
+            announceOverdue()
             networkFailures = 0
             tokenRetried = false
             if trouble != nil { trouble = nil }
@@ -386,7 +465,10 @@ final class Monitor: ObservableObject {
         for name in watched.keys where !names.contains(name) {
             runsChanged()
             watched[name] = nil
+            releases[name] = nil
+            gapCache = nil
             memory.forget(repo: name)
+            overdueMemory.forget(repo: name)
         }
         for repo in repos where watched[repo.name]?.repo != repo {
             watched[repo.name, default: Watched(repo: repo)].repo = repo
@@ -536,6 +618,84 @@ final class Monitor: ObservableObject {
         }
     }
 
+    // MARK: - 운영 배포
+
+    private func releaseInterval(_ state: Watched) -> TimeInterval {
+        guard let release = releases[state.repo.name] else { return 0 }
+        if release.failures > 0 { return Schedule.denied(count: release.failures) }
+        if release.tracks.isEmpty { return 3600 }
+        if release.checkedPush != state.repo.pushedAt { return 0 }
+        // 손으로 시작한 배포도 실행을 만들므로, 배포하는 동안에는 hot이 된다.
+        switch state.activity.tier(pushedAt: state.repo.pushedAt, now: now()) {
+        case .hot: return 60
+        case .warm: return 300
+        case .cold, .idle: return 1800
+        }
+    }
+
+    private func refreshReleases(_ client: GitHubClient) async throws {
+        guard prefs.watchReleases else { return }
+        let generation = generation, owner = prefs.owner
+        let factor = try await slowdown(client)
+        // 한도가 15% 아래면 실행을 보는 데만 쓴다.
+        guard factor <= 2 else { return }
+        let rule = ReleaseState.Rule(environments: Prefs.list(prefs.releaseEnvironments), branches: Prefs.list(prefs.manualBranches))
+        let date = now()
+        // 한 순환에 12개만 읽어 실행 확인과 알림이 밀리지 않게 한다.
+        let due = watched.values.filter { state in
+            isPicked(state) && !state.denied
+                && releases[state.repo.name]?.triedAt.map { date.timeIntervalSince($0) >= releaseInterval(state) * factor } ?? true
+        }
+        .sorted { ($0.repo.pushedAt ?? .distantPast) > ($1.repo.pushedAt ?? .distantPast) }.prefix(12).map(\.repo)
+        guard !due.isEmpty else { return }
+        let before = (gaps, unsureReleases, coveredBranches)
+        for start in stride(from: 0, to: due.count, by: 6) {
+            _ = try await slowdown(client)
+            try await withThrowingTaskGroup(of: (String, Result<ReleaseState, Error>).self) { group in
+                for repo in due[start..<min(start + 6, due.count)] {
+                    let old = releases[repo.name] ?? ReleaseState()
+                    group.addTask {
+                        do { return (repo.name, .success(try await old.refreshed(client, owner: owner, repo: repo, rule: rule, now: date))) }
+                        catch { return (repo.name, .failure(error)) }
+                    }
+                }
+                for try await (name, result) in group {
+                    try stillCurrent(generation)
+                    switch result {
+                    case var .success(state):
+                        contact()
+                        state.triedAt = now()
+                        state.failures = 0
+                        releases[name] = state
+                    case .failure(APIError.denied), .failure(APIError.server), .failure(APIError.badData):
+                        releases[name, default: ReleaseState()].triedAt = now()
+                        releases[name]?.failures += 1
+                    case let .failure(error):
+                        throw error
+                    }
+                }
+            }
+        }
+        gapCache = nil
+        if before != (gaps, unsureReleases, coveredBranches) { objectWillChange.send() }
+    }
+
+    /// 시간이 지나는 것만으로 넘기므로 새 응답이 없어도 순환마다 본다.
+    private func announceOverdue() {
+        guard prefs.watchReleases else { return }
+        let overdue = Dictionary(grouping: allGaps.gaps.filter(isOverdue), by: \.repo)
+        var crossed: [Gap] = []
+        for (name, release) in releases where release.isJudged {
+            let gaps = overdue[name] ?? []
+            let new = overdueMemory.observe(repo: name, overdue: Set(gaps.map(\.id)))
+            crossed += gaps.filter { new.contains($0.id) && !$0.reviewed && accepts($0) }
+        }
+        guard !crossed.isEmpty else { return }
+        objectWillChange.send()
+        guard prefs.notify, !prefs.quiet.contains(now()) else { return }
+        onOverdue(crossed.sorted { $0.id < $1.id })
+    }
+
     // MARK: - 펼친 실행
 
     func toggle(_ run: Run) {
@@ -618,6 +778,9 @@ final class Monitor: ObservableObject {
             deployJobs[RunKey(run)] = demo.jobs[run.id]
             details[RunKey(run)] = demo.jobs[run.id].map { .loaded($0) }
         }
+        releases = demo.releases
+        expandedGaps = demo.releases["orchard-api"] == nil ? [] : ["orchard-api/prod"]
+        gapCache = nil
         prefs = demo.prefs
         login = Demo.login
         lastContact = demo.lastContact

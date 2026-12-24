@@ -48,6 +48,9 @@ enum GlanceImage {
                 dot(10, 6)
             case .waiting:
                 for x in [8, 12] { line(.init(x: x, y: 11), .init(x: x, y: 7)) }
+            case .overdue:
+                line(.init(x: 11, y: 5), .init(x: 11, y: 12.5))
+                line(.init(x: 8, y: 9.5), .init(x: 11, y: 12.5), .init(x: 14, y: 9.5))
             case .running:
                 c.addLines(between: [.init(x: 8, y: 13), .init(x: 15, y: 9), .init(x: 8, y: 5)])
                 c.fillPath()

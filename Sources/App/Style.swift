@@ -73,6 +73,15 @@ enum Format {
         return "\(total)초"
     }
 
+    static func ago(_ seconds: TimeInterval) -> String {
+        switch Int(seconds) {
+        case ..<60: return "방금"
+        case ..<3600: return "\(Int(seconds) / 60)분 전"
+        case ..<86_400: return "\(Int(seconds) / 3600)시간 전"
+        default: return "\(Int(seconds) / 86_400)일 전"
+        }
+    }
+
     private static func formatter(_ format: String) -> DateFormatter {
         let f = DateFormatter()
         f.locale = Locale(identifier: "ko_KR")

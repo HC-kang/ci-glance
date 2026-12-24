@@ -19,16 +19,20 @@ struct RunList {
         case more = "더 보기"
         case active = "도는 중과 차례 대기"
         case pending = "배포 대기"
+        case moreGaps = "운영에 안 나간 변경 더 보기"
+        case ignored = "배포와 상관없는 경로만 바뀐 레포"
     }
-    enum Key: Hashable { case group(Group), run(Int) }
+    enum Key: Hashable { case group(Group), run(Int), gap(String) }
     enum Row: Identifiable {
         case group(Group, Int)
+        case gap(Gap)
         case run(Status.Item)
 
         var id: Key {
             switch self {
             case let .group(group, _): return .group(group)
             case let .run(item): return .run(item.id)
+            case let .gap(gap): return .gap(gap.id)
             }
         }
     }
@@ -36,11 +40,13 @@ struct RunList {
     private(set) var moreStates: [RunState] = []
 
     func title(_ group: Group, open: Bool) -> String {
+        if group == .moreGaps, open { return "운영에 안 나간 변경 접기" }
         guard group == .more else { return group.rawValue }
         return moreStates.map(\.label).joined(separator: ", ") + (open ? " 접기" : " 더 보기")
     }
 
     var recentStart: Key?
+    var gapStart: Key?
     let omitted: Int
 
     // 확인한 실행은 최근 100개 밖에 있어도 시간순으로 남겨 두어야 되돌릴 수 있다.
@@ -54,20 +60,32 @@ struct RunList {
         }
     }
 
-    init(_ items: [Status.Item], expanded: Set<Group>, query: String = "", limit: Int = historyLimit) {
+    /// 「배포 대기」 실행 중 레포 묶음이 대신 알리는 것을 뺀다. 운영 배포를 판정하지 못하는 레포의 것은 남긴다.
+    static func listed(_ items: [Status.Item], covered: Set<String>) -> [Status.Item] {
+        covered.isEmpty ? items : items.filter { $0.state != .deployPending || !covered.contains("\($0.run.repo)/\($0.run.branch)") }
+    }
+
+    /// `covered`는 운영 배포를 판정한 「레포/브랜치」다.
+    init(_ all: [Status.Item], gaps: [Gap] = [], covered: Set<String> = [], expanded: Set<Group>, query: String = "",
+         limit: Int = historyLimit) {
         let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
         if !terms.isEmpty {
             // 검색에서는 접힌 실행과 최근 100개 밖의 실행도 찾아 바로 연다.
-            rows = items.compactMap { item in
-                let run = item.run
-                let fields = [run.repo, run.branch, run.workflow, run.title, item.state.label, item.reviewed ? "확인함" : ""]
-                return terms.allSatisfy { term in
-                    fields.contains { $0.localizedCaseInsensitiveContains(term) }
-                } ? .run(item) : nil
+            func matches(_ fields: [String]) -> Bool {
+                terms.allSatisfy { term in fields.contains { $0.localizedCaseInsensitiveContains(term) } }
             }
+            rows = gaps.filter { gap in
+                matches([gap.repo, gap.branch, gap.environment, "운영 대기", gap.reviewed ? "확인함" : ""]
+                    + gap.landings.flatMap { [$0.label, $0.title] })
+            }.map(Row.gap)
+            rows += all.filter { item in
+                let run = item.run
+                return matches([run.repo, run.branch, run.workflow, run.title, item.state.label, item.reviewed ? "확인함" : ""])
+            }.map(Row.run)
             omitted = 0
             return
         }
+        let items = Self.listed(all, covered: covered)
         let attention = items.prefix(while: \.needsAttention)
         let history = Self.visible(items, limit: limit).dropFirst(attention.count)
         omitted = items.count - attention.count - history.count
@@ -79,6 +97,13 @@ struct RunList {
         }
         append(rest, group: .more, expanded: expanded)
         append(attention.filter(\.isActive), group: .active, expanded: expanded)
+        let firstGap = rows.count
+        let open = gaps.filter { !$0.reviewed }
+        let needed = open.filter { !$0.ignorable }
+        rows += needed.prefix(5).map(Row.gap)
+        append(needed.dropFirst(5).map(Row.gap), group: .moreGaps, expanded: expanded)
+        append(open.filter(\.ignorable).map(Row.gap), group: .ignored, expanded: expanded)
+        if rows.count > firstGap { gapStart = rows[firstGap].id }
         let firstRecent = rows.count
         let pending = history.filter { $0.state == .deployPending }
         if pending.count > 1 {
@@ -91,11 +116,15 @@ struct RunList {
     }
 
     private mutating func append(_ items: [Status.Item], group: Group, expanded: Set<Group>) {
+        append(items.map(Row.run), group: group, expanded: expanded)
+    }
+
+    private mutating func append(_ items: [Row], group: Group, expanded: Set<Group>) {
         if items.count > 1 {
             rows.append(.group(group, items.count))
             guard expanded.contains(group) else { return }
         }
-        rows += items.map(Row.run)
+        rows += items
     }
 
     func move(from key: Key?, by step: Int) -> Key? {

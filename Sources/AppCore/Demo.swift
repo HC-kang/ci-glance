@@ -8,6 +8,7 @@ struct Demo {
     let expandFailure: Bool
     var watched: [String: Monitor.Watched] = [:]
     var jobs: [Int: [Job]] = [:]
+    var releases: [String: ReleaseState] = [:]
     var prefs = Prefs()
     var lastContact: Date? = Date()
     var trouble: Monitor.Trouble?
@@ -51,7 +52,7 @@ struct Demo {
             watched[repo, default: .init(repo: repoState, checkedAt: now)].runs.append(run)
             jobs[id] = list.isEmpty ? [job("build", conclusion, seconds)] : list
         }
-        if name != "good" {
+        if name != "good", name != "undeployed" {
             add("orchard-api", "feature/coupon", "시험", "만료된 쿠폰을 막는다", "completed", "failure", ago: 6, took: 192, jobs: [
                 job("lint", "success", 24),
                 job("test", "failure", 168, steps: [.init(name: "npm test", number: 4, conclusion: "failure")]),
@@ -96,6 +97,35 @@ struct Demo {
         case "limited":
             trouble = .limited(until: clock + 1200)
             usage.rate = .init(limit: 5000, remaining: 214, reset: clock + 1200)
+        case "undeployed":
+            func release(_ repo: String, deployed hours: Double, _ merges: [(number: Int, title: String, by: String, ago: Double)],
+                         commits: Int, paths: [String]) {
+                let base = Deployment(id: 1, sha: "0a1b2c3d4e5f", ref: "main", createdAt: now - hours * 3600, updatedAt: now - hours * 3600)
+                var list = (0..<max(0, commits - merges.count)).map {
+                    Comparison.Commit(sha: "c\($0)", parents: [], message: "작업", date: now - 90 * 3600, login: merges[0].by)
+                }
+                for (index, merge) in merges.enumerated() {
+                    list.append(.init(sha: "\(merge.number)f00ba4", parents: [index == 0 ? base.sha : "\(merges[index - 1].number)f00ba4"],
+                                      message: "Merge pull request #\(merge.number) from demo-space/work-\(merge.number)\n\n\(merge.title)",
+                                      date: now - merge.ago * 3600, login: merge.by))
+                }
+                var track = ReleaseState.Track()
+                track.deployed = base
+                track.branch = "main"
+                track.comparison = Comparison(status: "ahead", ahead: commits, commits: list, paths: paths,
+                                              url: URL(string: "https://github.com/demo-space/\(repo)/compare/0a1b2c3...main"))
+                releases[repo] = ReleaseState(environments: ["prod"], tracks: ["prod": track])
+                watched[repo, default: .init(repo: Repo(name: repo, pushedAt: now), checkedAt: now)].checkedAt = now
+            }
+            release("harbor-docs", deployed: 68, [(16, "검색 색인을 다시 만든다", "demo-ci", 62), (18, "오래된 주소를 새 주소로 넘긴다", "demo-user", 39)],
+                    commits: 9, paths: ["src/search.ts", "src/routes.ts"])
+            release("lantern-app", deployed: 41, [(26, "지도 연결이 끊기면 다시 잇는다", "demo-user", 26)], commits: 4, paths: ["src/map.ts"])
+            release("orchard-api", deployed: 1.5, [(238, "가입 현황을 돌려주는 API", "demo-user", 0.7), (244, "쿠폰 기능을 합친다", "demo-ci", 0.4)],
+                    commits: 25, paths: (0..<53).map { "src/file-\($0).ts" })
+            release("tide-web", deployed: 22, [(59, "회원 화면에 고치는 곳을 표시한다", "demo-bot", 0.35)], commits: 10, paths: ["src/member.vue"])
+            for repo in ["cedar-worker", "maple-admin", "pebble-batch", "willow-queue"] {
+                release(repo, deployed: 70, [(15, "배포 잡이 끝나기를 기다리지 않는다", "demo-ci", 50)], commits: 2, paths: [".github/workflows/deploy.yml"])
+            }
         case "filtered":
             prefs.mineOnly = true
         case "update":

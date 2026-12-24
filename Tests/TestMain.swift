@@ -15,6 +15,8 @@ struct TestMain {
         parsingTests()
         await clientTests()
         await monitorTests()
+        gapTests()
+        await releaseTests()
         await cadenceTests()
         await updateTests()
         await updateEdgeTests()

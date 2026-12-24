@@ -15,6 +15,12 @@ struct Prefs: Codable, Equatable {
     var windowDays = 3
     var deployKeywords = "deploy"
     var manualBranches = "main"
+    /// 병합했지만 운영에 배포하지 않은 변경을 레포마다 보일지.
+    var watchReleases = true
+    var releaseEnvironments = "prod, production, production-*"
+    var releaseIgnore = ".github/**, docs/**, *.md"
+    /// 병합 뒤 며칠이 지나면 세고 알릴지.
+    var releaseDays = 1
     var notify = true
     var quiet = QuietHours()
     var reviews: [String: Date] = [:]
@@ -73,6 +79,11 @@ struct Prefs: Codable, Equatable {
     var isConfigured: Bool { !owner.isEmpty && (method == .pasted || !account.isEmpty) }
     var deployRule: DeployRule {
         DeployRule(keywords: Self.list(deployKeywords), manualBranches: Self.list(manualBranches))
+    }
+
+    /// 운영 배포의 판정에 쓰는 값. 바뀌면 처음 본 것으로 치고 알리지 않는다.
+    var releaseRule: [String] {
+        ["\(watchReleases)", releaseEnvironments, releaseIgnore, "\(releaseDays)", manualBranches]
     }
 
     static func list(_ text: String) -> [String] {
