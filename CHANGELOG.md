@@ -2,6 +2,16 @@
 
 판 번호는 `VERSION`을 따른다. `vX.Y.Z` 태그를 올리면 릴리스 zip과 SHA-256 값이 만들어진다.
 
+## [0.8.0]
+
+- 실패 알림에 실패한 잡과 단계 이름을 보인다. 배포가 실패했는지 검사가 실패했는지를 열어 보지 않고 안다. 잡을 10초 안에 읽지 못하면 이름 없이 바로 알린다.
+- GitHub이 Actions 장애를 공지한 동안 목록 위에 한 줄로 알린다. 5분마다 GitHub의 상태 페이지(`www.githubstatus.com`)를 토큰 없이 읽는다.
+
+### English
+
+- Failure notifications now name the job and step that failed, so you can tell a failed deployment from a failed check. If the job can't be read within 10 seconds, the notification is sent without it.
+- While GitHub reports an incident with Actions, the list shows one line about it. The app reads GitHub's status page (`www.githubstatus.com`) every 5 minutes, without your token.
+
 ## [0.7.1]
 
 - 화면에 영어를 더한다. macOS의 언어를 따르고, 한국어가 아니면 영어로 보인다. README도 영어와 한국어로 나눈다.

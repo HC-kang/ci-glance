@@ -233,11 +233,12 @@ func monitorTests() async {
         }
     }
     let monitor = Monitor(defaults: defaults, now: { clock }, token: { _ in tokens += 1; return "secret-token" }, makeClient: FakeGitHub.client)
+    monitor.fetchIncidents = { [] }
     monitor.onAlert = { alerts += $0.map(\.title) }
     equal("고르기 전에는 연결하지 않는다", monitor.glance, .setup)
     monitor.prefs = Prefs(account: "dana", owner: "maple-works", watchReleases: false)
     monitor.stop()
-    func cycle(after seconds: TimeInterval = 600) async { clock += seconds; serve(); await monitor.cycle() }
+    func cycle(after seconds: TimeInterval = 600) async { clock += seconds; serve(); await monitor.cycle(); await monitor.delivery?.value }
 
     runs = [runJSON(1, "failure")]
     await cycle(after: 0)
@@ -478,6 +479,7 @@ func cadenceTests() async {
     prefs.watchReleases = false
     prefs.save(defaults)
     let monitor = Monitor(defaults: defaults, now: { clock }, token: { _ in "demo" }, makeClient: FakeGitHub.client)
+    monitor.fetchIncidents = { [] }
     var sent: [String: [Int]] = [:], notices: [Int] = []
     monitor.onAlert = { _ in notices.append(Int(clock.timeIntervalSince(t0))) }
     let active = runJSON(1, nil, repo: "hot", branch: "active", at: t0)
@@ -498,6 +500,7 @@ func cadenceTests() async {
             return .init(body: #"{"workflow_runs":[\#(rows)]}"#)
         }
         await monitor.cycle()
+        await monitor.delivery?.value
         for request in FakeGitHub.seen {
             guard let url = request.url, url.path.hasSuffix("/actions/runs") else { continue }
             sent[url.pathComponents[3], default: []].append(second)

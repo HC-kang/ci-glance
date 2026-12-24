@@ -12,6 +12,7 @@ struct Demo {
     var prefs = Prefs()
     var lastContact: Date? = Date()
     var trouble: Monitor.Trouble?
+    var incident: Incident?
     var update = Monitor.Update.none
     var usage = GitHubClient.Usage(sent: 412, counted: 37, rate: .init(limit: 5000, remaining: 4870, reset: Date() + 2400))
 
@@ -130,6 +131,8 @@ struct Demo {
             for repo in ["cedar-worker", "maple-admin", "pebble-batch", "willow-queue"] {
                 release(repo, deployed: 70, [(15, L("배포 잡이 끝나기를 기다리지 않는다", "Do not wait for the deploy job"), "demo-ci", 50)], commits: 2, paths: [".github/workflows/deploy.yml"])
             }
+        case "incident":
+            incident = Incident(name: "Incident with Actions", started: ISO8601DateFormatter().string(from: clock - 1500))
         case "filtered":
             prefs.mineOnly = true
         case "update":

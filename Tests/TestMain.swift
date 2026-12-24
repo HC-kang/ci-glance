@@ -19,6 +19,7 @@ struct TestMain {
         gapTests()
         await releaseTests()
         await partialTests()
+        await noticeTests()
         languageTests()
         await cadenceTests()
         await updateTests()

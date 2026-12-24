@@ -289,6 +289,19 @@ enum ReleaseFeed {
     }
 }
 
+/// GitHub의 상태 페이지. 공개 정보라 토큰을 보내지 않는다. API와 다른 호스트라 호출 한도를 쓰지 않는다. GET만 한다.
+enum StatusFeed {
+    static let url = URL(string: "https://www.githubstatus.com/api/v2/incidents/unresolved.json")!
+    private struct Page: Decodable { var incidents: [Incident] }
+
+    static func unresolved(session: URLSession = GitHubClient.makeSession()) async throws -> [Incident] {
+        defer { session.finishTasksAndInvalidate() }
+        let (data, response) = try await session.data(from: url)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw APIError.badData }
+        return try JSONDecoder().decode(Page.self, from: data).incidents
+    }
+}
+
 /// 실행한 사람의 프로필 사진을 받는다. 공개 그림이라 토큰을 보내지 않는다. GET만 한다.
 enum AvatarFeed {
     static let host = "avatars.githubusercontent.com"

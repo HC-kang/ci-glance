@@ -116,7 +116,8 @@ Each run shows who started it. Failed and not deployed runs come first.
 - A successful run that skipped every job with `deploy` in its name is “Not deployed”. On manually deployed branches (default `main, master`) it is “Ready to deploy”. PR runs are not checked for deployment.
 - The commit in production comes from GitHub Deployments: the last successful deployment to an environment that matches `prod, prod-*, production*`. It is compared with the branch it was deployed from, or with the default branch if it was deployed from a tag or another branch.
 - The list never says “All runs passed” while a repo or a deployment could not be checked.
-- Notifications are sent only for a failure, a recovery, and an overdue production deployment. Problems that exist when the app starts are not sent.
+- Notifications are sent only for a failure, a recovery, and an overdue production deployment. Problems that exist when the app starts are not sent. A failure notification names the first job and step that failed, when they can be read within 10 seconds.
+- While GitHub reports an incident with Actions, the list shows one line about it. The app reads `www.githubstatus.com` every 5 minutes, without your token.
 
 You can change the job names, branches, environments, paths and days in Settings > Runs & Alerts.
 
