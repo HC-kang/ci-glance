@@ -143,7 +143,12 @@ func languageTests() {
     let list = RunList([], expanded: [])
     let run = makeRun(1, "success"), rule = DeployRule(keywords: ["deploy"], manualBranches: [])
     let updates = [UpdateError.missingAsset, .badChecksum, .badSignature, .badVersion, .unzipFailed, .notWritable, .translocated].map { Monitor.message($0) }
-    let texts = states.map(\.label) + glances.map(\.text) + groups.flatMap { [list.title($0, open: true), list.title($0, open: false)] } + updates
-        + [RunAlert.failed(run).title, RunAlert.recovered(run).title, String(RunAlert.recovered(run).body(rule: rule).split(separator: "\n").last!), run.starterNote ?? ""]
+    // 한 식으로 이으면 CI의 컴파일러가 시간 안에 형을 정하지 못한다.
+    var texts: [String] = states.map(\.label)
+    texts += glances.map(\.text)
+    for group in groups { texts += [list.title(group, open: true), list.title(group, open: false)] }
+    texts += updates
+    texts += [RunAlert.failed(run).title, RunAlert.recovered(run).title, run.starterNote ?? ""]
+    texts += RunAlert.recovered(run).body(rule: rule).split(separator: "\n").suffix(1).map(String.init)
     equal("영어 화면에 한글이 섞이지 않는다", texts.filter { $0.contains { ("가"..."힣").contains($0) } }, [])
 }
