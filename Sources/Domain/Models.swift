@@ -146,6 +146,19 @@ extension Run: Decodable {
     }
 }
 
+/// GitHub이 상태 페이지에 올린, 아직 끝나지 않은 장애.
+struct Incident: Decodable, Equatable {
+    private enum CodingKeys: String, CodingKey { case name, components, started = "started_at" }
+    struct Component: Decodable, Equatable { var name: String }
+    var name: String
+    /// ISO 8601 시각.
+    var started: String?
+    /// 장애가 닿은 서비스.
+    var components: [Component]?
+
+    var hitsActions: Bool { components?.contains { $0.name == "Actions" } ?? false }
+}
+
 /// 앱이 여는 주소는 github.com의 https 주소뿐이다.
 enum GitHubLink {
     static func url(_ text: String) -> URL? {

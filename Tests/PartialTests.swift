@@ -54,6 +54,7 @@ func partialTests() async {
         }
     }
     let monitor = Monitor(defaults: defaults, now: { clock }, token: { _ in "secret-token" }, makeClient: FakeGitHub.client)
+    monitor.fetchIncidents = { [] }
     var notices: [String] = []
     monitor.onOverdue = { notices += $0.map(\.id) }
     monitor.prefs = Prefs(account: "dana", owner: "maple-works")

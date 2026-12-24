@@ -1,22 +1,37 @@
 import Foundation
 
 enum RunAlert: Equatable {
-    case failed(Run), recovered(Run)
+    /// `jobs`는 실패한 잡이다. 읽지 못했으면 비어 있다.
+    case failed(Run, jobs: [Job] = []), recovered(Run)
 
     var run: Run {
-        switch self { case let .failed(run), let .recovered(run): return run }
+        switch self { case let .failed(run, _), let .recovered(run): return run }
     }
     var title: String {
         switch self {
-        case let .failed(run): return L("실패: \(run.repo)", "Failed: \(run.repo)")
+        case let .failed(run, _): return L("실패: \(run.repo)", "Failed: \(run.repo)")
         case let .recovered(run): return L("워크플로 다시 성공: \(run.repo)", "Workflow recovered: \(run.repo)")
         }
     }
     /// 다시 성공한 실행도 배포 잡은 건너뛰었을 수 있다. 알림은 늦추지 않고, 배포 결과를 모른다고 쓴다.
     func body(rule: DeployRule) -> String {
-        let text = "\(run.branch), \(run.workflow)\n\(run.title)"
+        var lines = ["\(run.branch), \(run.workflow)", run.title]
+        // 배너는 앞의 몇 줄만 보인다. 배포가 실패했는지 검사가 실패했는지를 제목보다 먼저 쓴다.
+        if case let .failed(_, jobs) = self, let spot = Self.spot(jobs) { lines.insert(spot, at: 1) }
+        let text = lines.joined(separator: "\n")
         guard case .recovered = self, !rule.keywords.isEmpty, !run.isPullRequest else { return text }
         return text + "\n" + L("배포 결과는 아직 확인하지 않았습니다.", "The deployment has not been checked yet.")
+    }
+}
+
+extension RunAlert {
+    /// 처음 실패한 잡과 단계. 단계 이름에는 명령 전체가 올 수 있어 줄인다.
+    private static func spot(_ jobs: [Job]) -> String? {
+        guard let job = jobs.first else { return nil }
+        func short(_ text: String) -> String { text.count > 50 ? text.prefix(49) + "…" : text }
+        var text = L("실패한 잡: ", "Failed job: ") + short(job.name)
+        if let step = job.failedSteps.first { text += L(" (단계: \(short(step.name)))", " (step: \(short(step.name)))") }
+        return jobs.count > 1 ? text + L(" 외 \(jobs.count - 1)개", " and \(jobs.count - 1) more") : text
     }
 }
 

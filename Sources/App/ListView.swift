@@ -152,7 +152,18 @@ struct ListView: View {
         .padding(.horizontal, Style.inset).padding(.vertical, 12)
     }
 
+    private func incidentText(_ incident: Incident) -> String {
+        let name = String(incident.name.prefix(80))
+        guard let time = incident.started.flatMap(GitHubClient.date).map(Format.time) else {
+            return L("GitHub Actions에 장애가 있습니다(\(name)). 실패나 대기가 이 때문일 수 있습니다.",
+                     "GitHub Actions has an incident (\(name)). It may be why runs fail or wait.")
+        }
+        return L("\(time)부터 GitHub Actions에 장애가 있습니다(\(name)). 실패나 대기가 이 때문일 수 있습니다.",
+                 "GitHub Actions has had an incident since \(time) (\(name)). It may be why runs fail or wait.")
+    }
+
     @ViewBuilder private var notices: some View {
+        if let incident = monitor.incident { Notice(text: incidentText(incident)) }
         if let notice = monitor.trouble?.notice { Notice(text: notice.text, action: notice.action, run: act) }
         if monitor.trouble == nil, let rate = monitor.usage.rate, (Schedule.slowdown(rate, now: Date()) ?? 4) > 1 {
             Notice(text: L("GitHub 호출 한도가 \(rate.limit)번 중 \(rate.remaining)번 남아 확인 간격을 늘렸습니다. \(Format.time(rate.reset))에 풀립니다.", "\(rate.remaining) of \(rate.limit) GitHub requests left, so checks are less frequent. Resets at \(Format.time(rate.reset))."))

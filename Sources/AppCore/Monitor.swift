@@ -42,6 +42,8 @@ final class Monitor: ObservableObject {
     @Published private(set) var login = ""
     @Published private(set) var usage = GitHubClient.Usage()
     @Published private(set) var ssoPartial = false
+    /// GitHub이 공지한, 아직 끝나지 않은 Actions 장애.
+    @Published private(set) var incident: Incident?
     @Published private(set) var listLoaded = false
     @Published private(set) var details: [RunKey: JobsState] = [:]
     @Published private(set) var logs: [Int: LogState] = [:]
@@ -93,6 +95,11 @@ final class Monitor: ObservableObject {
     private var waitUntil = Date.distantPast
     private var networkFailures = 0
     private var tokenRetried = false
+    private var incidentTriedAt = Date.distantPast
+    /// 시험은 네트워크를 쓰지 않게 바꾼다.
+    var fetchIncidents: () async throws -> [Incident] = { try await StatusFeed.unresolved() }
+    /// 실패한 잡을 읽고 보내는 중인 알림. 시험이 기다린다.
+    private(set) var delivery: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init, demo: Bool = false,
          token: @escaping (Prefs) async throws -> String = Monitor.readToken,
@@ -299,6 +306,8 @@ final class Monitor: ObservableObject {
         loop?.cancel()
         loop = Task { [weak self] in
             while !Task.isCancelled {
+                // GitHub API가 답하지 않을 때도 보이도록, 순환과 따로 확인한다.
+                Task { await self?.checkIncident() }
                 await self?.cycle()
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
             }
@@ -313,6 +322,7 @@ final class Monitor: ObservableObject {
         if case .limited = trouble, waitUntil > now() { return }
         waitUntil = .distantPast
         listTriedAt = .distantPast
+        incidentTriedAt = .distantPast
         networkFailures = 0
         tokenRetried = false
         isChecking = true
@@ -590,7 +600,43 @@ final class Monitor: ObservableObject {
         let filter = RunFilter(branches: prefs.branches, mineOnly: prefs.mineOnly, login: login)
         let wanted = alerts.filter { filter.accepts($0.run) && (hidden.isEmpty || !hidden.contains(Status.Line($0.run))) }
         guard prefs.notify, !wanted.isEmpty, !prefs.quiet.contains(now()) else { return }
-        onAlert(wanted)
+        let failed = wanted.compactMap { alert in if case let .failed(run, _) = alert { return run } else { return nil } }
+        let rest = wanted.filter { if case .failed = $0 { return false } else { return true } }
+        if !rest.isEmpty { onAlert(rest) }
+        guard !failed.isEmpty else { return }
+        // 실행을 확인하는 순환을 막지 않게 따로 읽고, 읽는 대로 하나씩 보낸다.
+        let client = client, owner = prefs.owner, before = delivery
+        delivery = Task {
+            await withTaskGroup(of: RunAlert.self) { group in
+                for run in failed { group.addTask { .failed(run, jobs: await Self.failedJobs(run, client, owner: owner)) } }
+                for await alert in group { onAlert([alert]) }
+            }
+            await before?.value
+        }
+    }
+
+    /// 시험은 짧게 바꾼다.
+    nonisolated(unsafe) static var detailWait = 10.0
+
+    /// 알림에 쓸 실패한 잡. 10초 안에 읽지 못하거나 호출 한도가 15% 아래면 비워서, 알림이 늦거나 빠지지 않게 한다.
+    nonisolated private static func failedJobs(_ run: Run, _ client: GitHubClient?, owner: String) async -> [Job] {
+        guard let client, let factor = Schedule.slowdown(await client.rate(now: Date()), now: Date()), factor <= 2 else { return [] }
+        return await withTaskGroup(of: [Job].self) { group in
+            group.addTask { (try? await client.jobs(owner: owner, repo: run.repo, run: run.id)) ?? [] }
+            group.addTask { try? await Task.sleep(for: .seconds(detailWait)); return [] }
+            defer { group.cancelAll() }
+            return (await group.next() ?? []).filter { RunState.failures.contains($0.conclusion ?? "") }
+        }
+    }
+
+    // MARK: - GitHub 장애
+
+    /// 5분마다 본다. 확인하지 못하면 앞의 장애도 지운다. 확인하지 못한 것을 장애라고 하지 않는다.
+    func checkIncident() async {
+        guard prefs.isConfigured, now().timeIntervalSince(incidentTriedAt) >= 300 else { return }
+        incidentTriedAt = now()
+        let found = (try? await fetchIncidents())?.first(where: \.hitsActions)
+        if incident != found { incident = found }
     }
 
     // MARK: - 배포 잡
@@ -813,6 +859,7 @@ final class Monitor: ObservableObject {
         login = Demo.login
         lastContact = demo.lastContact
         trouble = demo.trouble
+        incident = demo.incident
         usage = demo.usage
         update = demo.update
         listLoaded = true
