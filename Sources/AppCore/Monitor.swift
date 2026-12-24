@@ -191,9 +191,18 @@ final class Monitor: ObservableObject {
             && (!prefs.mineOnly || gap.people.contains(login.lowercased()))
     }
 
-    /// 브랜치의 끝에서 성공했지만 배포 잡을 모두 건너뛴 실행. 초록색이라 운영에 나간 것으로 잘못 읽기 쉽다.
-    func skippedRun(_ gap: Gap) -> Run? {
-        headItems(gap).first { [.deployPending, .undeployed].contains($0.state) }?.run
+    /// 브랜치의 끝 커밋이 운영에 안 나간 까닭이 되는 실행. 승인 대기, 도는 중, 실패, 배포를 건너뜀 순으로 하나만 고른다.
+    /// 운영에 배포하던 워크플로를 알면 그 워크플로만 본다. 모르면 배포를 건너뛴 실행만 까닭으로 본다.
+    /// 배포와 상관없는 워크플로의 실패를 까닭으로 잘못 보이지 않게 한다.
+    func reason(_ gap: Gap) -> Status.Item? {
+        let items = headItems(gap), skipped: [RunState] = [.deployPending, .undeployed]
+        let source = releases[gap.repo]?.tracks[gap.environment].flatMap { track in track.deployed.flatMap { track.states[$0.key]?.source?.run } }
+        let workflow = source.flatMap { id in watched[gap.repo]?.runs.first { $0.id == id }?.workflowID }
+        let own = items.filter { $0.run.workflowID == workflow }
+        for states in [[.waiting], [.running, .queued], [.failed], skipped] {
+            if let item = own.first(where: { states.contains($0.state) }) { return item }
+        }
+        return items.first { skipped.contains($0.state) }
     }
 
     /// 목록의 기간과 필터에 걸리지 않게 레포의 실행에서 바로 찾는다. 같은 커밋을 다시 배포했으면 그 실행만 남는다.
@@ -207,7 +216,10 @@ final class Monitor: ObservableObject {
     func isOverdue(_ gap: Gap) -> Bool { gap.isOverdue(days: prefs.releaseDays, now: now()) }
     var overdueCount: Int { gaps.filter { !$0.reviewed && isOverdue($0) }.count }
     /// 배포해야 하지만 아직 정한 날이 지나지 않은 레포의 수.
-    var freshCount: Int { gaps.filter { !$0.reviewed && !$0.ignorable && !$0.diverged && !isOverdue($0) }.count }
+    var freshCount: Int { fresh.count }
+    /// 그중 새로 병합한 것이 있는 레포의 수. 일부에만 배포한 것은 병합이 아니다.
+    var mergedCount: Int { fresh.filter { !$0.landings.isEmpty }.count }
+    private var fresh: [Gap] { gaps.filter { !$0.reviewed && !$0.ignorable && !$0.diverged && !isOverdue($0) } }
 
     /// 운영 배포를 읽지 못한 레포. 앞서 읽은 것이 있으면 목록에는 남아 있다.
     var unsureReleases: [String] {
@@ -765,11 +777,11 @@ final class Monitor: ObservableObject {
             do {
                 guard let client else { throw APIError.offline }
                 let text = try await client.log(owner: owner, repo: run.repo, job: job, step: job.failedSteps.first)
-                state = text.isEmpty ? .failed("로그가 비어 있습니다.") : .text(text)
+                state = text.isEmpty ? .failed(L("로그가 비어 있습니다.", "The log is empty.")) : .text(text)
             } catch APIError.denied {
-                state = .failed("로그가 없습니다. 보관 기간이 지났거나 아직 만들어지지 않았습니다.")
+                state = .failed(L("로그가 없습니다. 보관 기간이 지났거나 아직 만들어지지 않았습니다.", "No log. It has expired or does not exist yet."))
             } catch {
-                state = .failed("로그를 받지 못했습니다. 잠시 뒤에 다시 열어 주세요.")
+                state = .failed(L("로그를 받지 못했습니다. 잠시 뒤에 다시 열어 주세요.", "Can't load the log. Try again shortly."))
             }
             if generation == self.generation, logs[job.id] != nil { logs[job.id] = state }
         }

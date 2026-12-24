@@ -27,8 +27,8 @@ struct Run: Equatable, Identifiable {
     var starter: String? { triggeredBy ?? actor }
     var starterNote: String? {
         guard let starter else { return nil }
-        guard let actor, actor.caseInsensitiveCompare(starter) != .orderedSame else { return "실행: \(starter)" }
-        return "실행: \(actor), 다시 실행: \(starter)"
+        guard let actor, actor.caseInsensitiveCompare(starter) != .orderedSame else { return L("실행: \(starter)", "Started by \(starter)") }
+        return L("실행: \(actor), 다시 실행: \(starter)", "Started by \(actor), re-run by \(starter)")
     }
 
     var reviewKey: String { "\(id):\(attempt)" }
@@ -118,7 +118,7 @@ extension Run: Decodable {
         attempt = try c.decodeIfPresent(Int.self, forKey: .runAttempt) ?? 1
         number = try c.decode(Int.self, forKey: .runNumber)
         workflowID = try c.decode(Int.self, forKey: .workflowId)
-        workflow = try c.decodeIfPresent(String.self, forKey: .name) ?? "이름 없는 워크플로"
+        workflow = try c.decodeIfPresent(String.self, forKey: .name) ?? L("이름 없는 워크플로", "Unnamed workflow")
         title = try c.decodeIfPresent(String.self, forKey: .displayTitle) ?? ""
         event = try c.decode(String.self, forKey: .event)
         status = try c.decodeIfPresent(String.self, forKey: .status) ?? ""
@@ -137,7 +137,7 @@ extension Run: Decodable {
         repo = base.name
         // 포크의 main이 이 레포의 main과 섞이지 않게 이름을 나눈다.
         let head = try c.decodeIfPresent(RepoRef.self, forKey: .headRepository)
-        let name = try c.decodeIfPresent(String.self, forKey: .headBranch) ?? "브랜치 없음"
+        let name = try c.decodeIfPresent(String.self, forKey: .headBranch) ?? L("브랜치 없음", "No branch")
         if let head, head.fullName != base.fullName {
             branch = "\(head.fullName.prefix { $0 != "/" }):\(name)"
         } else {

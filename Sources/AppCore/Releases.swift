@@ -6,7 +6,12 @@ struct ReleaseState {
         var list: [Deployment] = []
         var listTag: String?
         /// 끝난 배포의 상태. 열쇠는 `Deployment.key`다.
-        var states: [String: String] = [:]
+        var states: [String: DeploymentStatus] = [:]
+        /// 배포한 잡의 이름. 열쇠는 잡의 번호다.
+        var jobNames: [Int: String] = [:]
+        var partial: PartialDeploy?
+        /// 배포한 실행이 아직 끝나지 않아 `partial`을 다시 봐야 하는가.
+        var partialPending = false
         /// 마지막으로 성공한 배포.
         var deployed: Deployment?
         var branch = ""
@@ -70,15 +75,17 @@ struct ReleaseState {
             track.listTag = page.etag
         }
         // 승인을 기다리거나 실패한 배포는 나간 것이 아니다. 성공한 것 중 가장 새것을 찾는다.
-        var states: [String: String] = [:]
-        for deployment in track.list {
-            var state = track.states[deployment.key]
-            if state == nil { state = try await client.deploymentState(owner: owner, repo: repo.name, id: deployment.id) }
-            if let state, ["success", "failure", "error", "inactive"].contains(state) { states[deployment.key] = state }
-            if state == "success" { track.deployed = deployment; break }
+        let live = Set(track.list.map(\.key))
+        track.states = track.states.filter { live.contains($0.key) }
+        for deployment in track.list where try await track.status(deployment, client, owner: owner, repo: repo.name)?.state == "success" {
+            track.deployed = deployment
+            break
         }
-        track.states = states
         guard let deployed = track.deployed else { return track }
+        if track.list != old.list || track.partialPending {
+            // 오래된 실행은 GitHub이 지운다. 읽을 수 없으면 일부만 나갔다고 하지 않는다.
+            do { try await track.findPartial(client, owner: owner, repo: repo.name) } catch APIError.denied { track.partialPending = false }
+        }
         // 태그나 임시 브랜치로 배포했으면 그 이름끼리 비교해 봐야 늘 같다. 그때는 기본 브랜치와 비교한다.
         let isBranch = branches.contains(deployed.ref) || deployed.ref == repo.defaultBranch
         track.branch = isBranch ? deployed.ref : repo.defaultBranch ?? deployed.ref
@@ -96,8 +103,59 @@ struct ReleaseState {
     func gaps(repo: String, environments names: [String], ignore: [String]) -> [Gap] {
         tracks.compactMap { name, track in
             guard Glob.matches(name, names), track.isJudged, let deployed = track.deployed, let comparison = track.comparison else { return nil }
-            return Gap(repo: repo, environment: name, branch: track.branch, deployment: deployed, comparison: comparison, ignore: ignore)
+            return Gap(repo: repo, environment: name, branch: track.branch, deployment: deployed, comparison: comparison, ignore: ignore,
+                       partial: track.partial)
         }
+    }
+}
+
+extension ReleaseState.Track {
+    fileprivate mutating func status(_ deployment: Deployment, _ client: GitHubClient, owner: String, repo: String) async throws -> DeploymentStatus? {
+        if let known = states[deployment.key] { return known }
+        let status = try await client.deploymentStatus(owner: owner, repo: repo, id: deployment.id)
+        if let status, ["success", "failure", "error", "inactive"].contains(status.state) { states[deployment.key] = status }
+        return status
+    }
+
+    /// 이 배포들이 어느 실행의 어느 잡에서 나갔는가. 실행마다 잡의 이름을 모은다.
+    private mutating func deployedJobs(_ deployments: [Deployment], _ client: GitHubClient, owner: String, repo: String) async throws -> [Int: Set<String>] {
+        var result: [Int: Set<String>] = [:]
+        for deployment in deployments {
+            guard let status = try await status(deployment, client, owner: owner, repo: repo), ["success", "inactive"].contains(status.state),
+                  let source = status.source else { continue }
+            if jobNames[source.job] == nil { jobNames[source.job] = try await client.job(owner: owner, repo: repo, id: source.job).name }
+            if let name = jobNames[source.job] { result[source.run, default: []].insert(name) }
+        }
+        return result
+    }
+
+    /// 마지막 배포에서 빠진 잡을 찾는다. 잡 이름이나 레포별 설정으로 짐작하지 않고 앞 배포와 비교한다.
+    /// 앞선 커밋 셋 안에서 이번에 나간 잡과 같은 실행에서 같이 나간 잡만 센다. 그래서 번갈아 배포하는 잡은 빠진 것이 아니다.
+    fileprivate mutating func findPartial(_ client: GitHubClient, owner: String, repo: String) async throws {
+        partial = nil
+        partialPending = false
+        guard let deployed else { return }
+        var recent: [String] = []
+        for deployment in list.drop(while: { $0 != deployed }) where deployment.sha != deployed.sha && !recent.contains(deployment.sha) {
+            recent.append(deployment.sha)
+        }
+        // 한 커밋을 여러 번 배포한 적이 없으면 배포 잡이 하나뿐이다. 대부분의 레포는 여기서 요청 없이 끝난다.
+        let earlier = recent.prefix(3).map { sha in list.filter { $0.sha == sha } }.filter { $0.count > 1 }
+        guard !earlier.isEmpty, let source = states[deployed.key]?.source else { return }
+        let jobs = try await client.jobs(owner: owner, repo: repo, run: source.run)
+        partialPending = jobs.contains { $0.status != "completed" }
+        // 도는 잡이 있으면 곧 나갈 수 있으므로 기다린다. 승인을 기다리는 잡은 나가지 않은 것이다.
+        guard jobs.allSatisfy({ ["completed", "waiting"].contains($0.status) }) else { return }
+        // 같은 커밋이 다른 실행에서 나갔으면 빠진 것이 아니다.
+        let done = try await deployedJobs(list.filter { $0.sha == deployed.sha }, client, owner: owner, repo: repo).values.reduce(into: Set()) { $0.formUnion($1) }
+        let left = jobs.filter { $0.conclusion != "success" && !done.contains($0.name) }
+        guard !left.isEmpty else { return }
+        var together = Set<String>()
+        for group in earlier {
+            for names in try await deployedJobs(group, client, owner: owner, repo: repo).values where !names.isDisjoint(with: done) { together.formUnion(names) }
+        }
+        let missing = left.filter { together.contains($0.name) }
+        if !missing.isEmpty { partial = PartialDeploy(jobs: missing, run: source.run, url: source.url) }
     }
 }
 

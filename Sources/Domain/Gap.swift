@@ -12,7 +12,29 @@ struct Deployment: Decodable, Equatable {
     var key: String { "\(id):\(updatedAt.timeIntervalSince1970)" }
 }
 
-struct DeploymentStatus: Decodable { var state: String }
+/// 배포의 지금 상태. GitHub Actions가 한 배포는 `log_url`이 그 배포를 한 잡의 주소다.
+struct DeploymentStatus: Decodable, Equatable {
+    private enum CodingKeys: String, CodingKey { case state, log = "log_url" }
+    var state: String
+    var log: String?
+
+    /// 주소가 `https://github.com/<조직>/<레포>/actions/runs/<실행>/job/<잡>`일 때만 있다. Vercel 같은 다른 도구의 배포에는 없다.
+    var source: (run: Int, job: Int, url: URL)? {
+        guard let url = log.flatMap(GitHubLink.url) else { return nil }
+        let parts = url.pathComponents
+        guard parts.count == 8, parts[3] == "actions", parts[4] == "runs", parts[6] == "job",
+              let run = Int(parts[5]), let job = Int(parts[7]) else { return nil }
+        return (run, job, url.deletingLastPathComponent().deletingLastPathComponent())
+    }
+}
+
+/// 서버나 대상마다 배포 잡을 나눈 실행에서, 일부 잡만 운영에 나간 것.
+struct PartialDeploy: Equatable {
+    /// 앞 배포에서는 같이 나갔지만 이번에는 나가지 않은 잡.
+    var jobs: [Job]
+    var run: Int
+    var url: URL
+}
 
 struct EnvironmentPage: Decodable {
     struct Environment: Decodable { var name: String }
@@ -118,13 +140,16 @@ struct Gap: Equatable, Identifiable {
     /// 바뀐 파일이 모두 배포와 상관없는 경로인가.
     var ignorable: Bool
     var people: Set<String>
+    /// 비교 화면. 브랜치와 같은 커밋이 일부에만 나갔으면 그 실행이다.
     var url: URL?
+    var partial: PartialDeploy?
     var reviewed = false
 
     var id: String { "\(repo)/\(environment)" }
     /// 새 커밋이 들어오면 달라져서, 확인한 뒤의 변경은 다시 보인다.
-    var reviewKey: String { "gap:\(id):\(head)" }
-    var since: Date? { landings.last?.date }
+    var reviewKey: String { "gap:\(id):\(head)" + (partial.map { ":\($0.run)" } ?? "") }
+    /// 일부에만 나갔으면 나머지는 그 배포 때부터 기다린다.
+    var since: Date? { partial == nil ? landings.last?.date : deployedAt }
     /// 판정할 수 있고 배포가 필요한가.
     private var counts: Bool { !ignorable && !diverged }
 
@@ -133,21 +158,24 @@ struct Gap: Equatable, Identifiable {
         return now.timeIntervalSince(since) >= Double(days) * 86_400
     }
 
-    init?(repo: String, environment: String, branch: String, deployment: Deployment, comparison: Comparison, ignore: [String]) {
-        guard comparison.ahead > 0, let last = comparison.commits.last else { return nil }
+    init?(repo: String, environment: String, branch: String, deployment: Deployment, comparison: Comparison, ignore: [String],
+          partial: PartialDeploy? = nil) {
+        let last = comparison.ahead > 0 ? comparison.commits.last : nil
+        guard last != nil || partial != nil else { return nil }
+        self.partial = partial
         self.repo = repo
         self.environment = environment
         self.branch = branch
         base = deployment.sha
-        head = last.sha
+        head = last?.sha ?? deployment.sha
         deployedAt = deployment.createdAt
         ahead = comparison.ahead
         diverged = comparison.status == "diverged"
         truncated = comparison.commits.count < comparison.ahead
         files = comparison.paths.map { Set($0).count }
-        ignorable = comparison.paths?.allSatisfy { Glob.matches($0, ignore) } ?? false
+        ignorable = partial == nil && comparison.paths?.allSatisfy { Glob.matches($0, ignore) } ?? false
         people = Set(comparison.commits.compactMap(\.login).map { $0.lowercased() })
-        url = comparison.url
+        url = last == nil ? partial?.url : comparison.url
         let web = comparison.url?.absoluteString.components(separatedBy: "/compare/").first
         landings = Self.landings(comparison.commits).map { commit in
             var landing = Self.landing(commit)

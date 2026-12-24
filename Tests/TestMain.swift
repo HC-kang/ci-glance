@@ -5,6 +5,7 @@ import Foundation
 struct TestMain {
     static func main() async {
         setvbuf(stdout, nil, _IOLBF, 0)  // 시험이 멈춰도 어디까지 갔는지 보인다
+        Language.isKorean = true  // 언어를 보는 시험만 바꾼다
         statusTests()
         runListTests()
         priorityTests()
@@ -17,6 +18,8 @@ struct TestMain {
         await monitorTests()
         gapTests()
         await releaseTests()
+        await partialTests()
+        languageTests()
         await cadenceTests()
         await updateTests()
         await updateEdgeTests()

@@ -78,18 +78,18 @@ extension Monitor {
 
     static func message(_ error: Error, checking: Bool = false) -> String {
         if case .limited = error as? APIError {
-            return "GitHub 요청 한도에 걸렸습니다. 한 시간쯤 뒤에 다시 해 주세요."
+            return L("GitHub 요청 한도에 걸렸습니다. 한 시간쯤 뒤에 다시 해 주세요.", "GitHub rate limit reached. Try again in about an hour.")
         }
-        if checking { return "새 판을 확인하지 못했습니다. 네트워크를 확인해 주세요." }
+        if checking { return L("새 판을 확인하지 못했습니다. 네트워크를 확인해 주세요.", "Can't check for a new version. Check your network connection.") }
         switch error as? UpdateError {
-        case .missingAsset: return "릴리스에 설치 파일이나 검증 값이 없습니다. 릴리스 페이지에서 받아 주세요."
-        case .badChecksum: return "받은 파일의 SHA-256이 릴리스의 값과 다릅니다. 설치하지 않았습니다."
-        case .badSignature: return "받은 앱의 서명이 릴리스의 값과 다릅니다. 설치하지 않았습니다."
-        case .badVersion: return "받은 앱의 판 번호가 릴리스와 다릅니다. 설치하지 않았습니다."
-        case .unzipFailed: return "받은 파일을 풀지 못했습니다. 릴리스 페이지에서 받아 주세요."
-        case .notWritable: return "앱이 있는 폴더에 쓸 권한이 없습니다. 릴리스 페이지에서 받아 주세요."
-        case .translocated: return "앱을 Applications 폴더로 옮겨 다시 켠 뒤 업데이트해 주세요."
-        case nil: return "새 판을 받지 못했습니다. 네트워크를 확인해 주세요."
+        case .missingAsset: return L("릴리스에 설치 파일이나 검증 값이 없습니다. 릴리스 페이지에서 받아 주세요.", "The release has no installer or checksum. Download it from the release page.")
+        case .badChecksum: return L("받은 파일의 SHA-256이 릴리스의 값과 다릅니다. 설치하지 않았습니다.", "The SHA-256 of the download does not match the release. Nothing was installed.")
+        case .badSignature: return L("받은 앱의 서명이 릴리스의 값과 다릅니다. 설치하지 않았습니다.", "The signature of the download does not match the release. Nothing was installed.")
+        case .badVersion: return L("받은 앱의 판 번호가 릴리스와 다릅니다. 설치하지 않았습니다.", "The version of the download does not match the release. Nothing was installed.")
+        case .unzipFailed: return L("받은 파일을 풀지 못했습니다. 릴리스 페이지에서 받아 주세요.", "Can't unzip the download. Get it from the release page.")
+        case .notWritable: return L("앱이 있는 폴더에 쓸 권한이 없습니다. 릴리스 페이지에서 받아 주세요.", "Can't write to the folder the app is in. Get it from the release page.")
+        case .translocated: return L("앱을 Applications 폴더로 옮겨 다시 켠 뒤 업데이트해 주세요.", "Move the app to the Applications folder, open it again, then update.")
+        case nil: return L("새 판을 받지 못했습니다. 네트워크를 확인해 주세요.", "Can't download the new version. Check your network connection.")
         }
     }
 }

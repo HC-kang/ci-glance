@@ -7,15 +7,15 @@ enum RunState: Equatable {
 
     var label: String {
         switch self {
-        case .failed: return "실패"
-        case .running: return "도는 중"
-        case .queued: return "차례 대기"
-        case .waiting: return "승인 대기"
-        case .undeployed: return "배포 안 됨"
-        case .deployPending: return "배포 대기"
-        case .success: return "성공"
-        case .cancelled: return "취소됨"
-        case .skipped: return "결과 없음"
+        case .failed: return L("실패", "Failed")
+        case .running: return L("도는 중", "Running")
+        case .queued: return L("차례 대기", "Queued")
+        case .waiting: return L("승인 대기", "Needs approval")
+        case .undeployed: return L("배포 안 됨", "Not deployed")
+        case .deployPending: return L("배포 대기", "Ready to deploy")
+        case .success: return L("성공", "Success")
+        case .cancelled: return L("취소됨", "Cancelled")
+        case .skipped: return L("결과 없음", "No result")
         }
     }
 
@@ -221,22 +221,23 @@ enum Glance: Equatable {
     var text: String {
         switch self {
         case let .hidden(count, other):
-            let label = other == .good ? "표시한 실행은 성공했습니다" : other == .quiet ? "표시할 실행이 없습니다" : other.text
-            return label + ", 안 보기 \(count)"
+            let label = other == .good ? L("표시한 실행은 성공했습니다", "Visible runs passed")
+                : other == .quiet ? L("표시할 실행이 없습니다", "No runs to show") : other.text
+            return label + ", " + L("안 보기 \(count)", "Hidden \(count)")
         case let .reviewed(count, other):
-            return (other?.text ?? "새로 볼 것이 없습니다") + ", 확인함 \(count)"
-        case .setup: return "연결할 계정과 조직을 고르지 않았습니다"
-        case .lost: return "새 정보를 받지 못하고 있습니다"
-        case .loading: return "처음 불러오는 중입니다"
-        case .quiet: return "최근 실행이 없습니다"
-        case .good: return "모두 성공했습니다"
+            return (other?.text ?? L("새로 볼 것이 없습니다", "Nothing new")) + ", " + L("확인함 \(count)", "Reviewed \(count)")
+        case .setup: return L("연결할 계정과 조직을 고르지 않았습니다", "No account or organization chosen")
+        case .lost: return L("새 정보를 받지 못하고 있습니다", "Not getting updates")
+        case .loading: return L("처음 불러오는 중입니다", "Loading for the first time")
+        case .quiet: return L("최근 실행이 없습니다", "No recent runs")
+        case .good: return L("모두 성공했습니다", "All runs passed")
         case let .unsure(repos, deploys, partial):
-            return ((partial ? ["일부 레포만 확인했습니다"] : []) +
-                    [("새로 확인하지 못한 레포", repos), ("배포를 확인하지 못한 실행", deploys)]
-                .filter { $0.1 > 0 }.map { "\($0.0) \($0.1)개" }).joined(separator: ", ")
+            return ((partial ? [L("일부 레포만 확인했습니다", "Only some repos checked")] : []) +
+                    [(L("새로 확인하지 못한 레포", "Repos not checked"), repos), (L("배포를 확인하지 못한 실행", "Runs with unchecked deploys"), deploys)]
+                .filter { $0.1 > 0 }.map { L("\($0.0) \($0.1)개", "\($0.0) \($0.1)") }).joined(separator: ", ")
         case let .busy(failed, running, undeployed, waiting, unsure, overdue):
-            return [("실패", failed), ("도는 중", running), ("배포 안 됨", undeployed), ("승인 대기", waiting),
-                    ("운영 대기", overdue), ("확인 못 한 레포", unsure)]
+            return [(L("실패", "Failed"), failed), (L("도는 중", "Running"), running), (L("배포 안 됨", "Not deployed"), undeployed), (L("승인 대기", "Needs approval"), waiting),
+                    (L("운영 대기", "Overdue"), overdue), (L("확인 못 한 레포", "Unchecked repos"), unsure)]
                 .filter { $0.1 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
         }
     }

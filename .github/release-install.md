@@ -1,6 +1,10 @@
+## Install
+
+Requires an Apple Silicon Mac and macOS 13 or later. Download `CIGlance-*.dmg` below, open it, and drag CI Glance to Applications. The app is signed with a Developer ID and notarized by Apple. To verify the download, compare it with `SHA256SUMS` and with the CDHash at the end of this page. See the [README](https://github.com/REPO#readme) for details.
+
 ## 설치
 
-Apple Silicon 맥과 macOS 13 이상에서 쓴다. 자세한 것은 [README](https://github.com/REPO#설치)에 있다.
+Apple Silicon 맥과 macOS 13 이상에서 쓴다. 자세한 것은 [README](https://github.com/REPO/blob/main/README.ko.md#설치)에 있다.
 
 **dmg로 받기**: 아래 `CIGlance-*.dmg`를 받아 열고, CI Glance를 Applications 폴더로 끌어 넣는다. 앱은 Developer ID로 서명하고 Apple의 공증을 받았으므로 처음 열 때 막히지 않는다.
 

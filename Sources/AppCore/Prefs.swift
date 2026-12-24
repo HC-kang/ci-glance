@@ -30,7 +30,7 @@ struct Prefs: Codable, Equatable {
         let workflow: String
         var id: Status.Line { line }
         var title: String { "\(line.repo) / \(line.branch)" }
-        var subtitle: String { "\(workflow) (\(line.isPullRequest ? "PR" : "PR 외"))" }
+        var subtitle: String { "\(workflow) (\(line.isPullRequest ? "PR" : L("PR 외", "not PR")))" }
     }
     private(set) var hiddenByOwner: [String: [HiddenLine]] = [:]
     var hidden: [HiddenLine] { hiddenByOwner[owner.lowercased()] ?? [] }

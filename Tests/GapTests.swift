@@ -230,15 +230,15 @@ func releaseTests() async {
     equal("접혀 있으면 기간 밖의 실행의 잡을 읽지 않는다", [FakeGitHub.count("/jobs"), monitor.items.count], [0, 0])
     monitor.expandedGaps = ["orchard-api/prod"]
     await cycle(after: 5)
-    equal("펼치면 브랜치 끝의 배포를 건너뛴 실행을 찾는다", [monitor.skippedRun(monitor.gaps[0])?.id, FakeGitHub.count("/jobs")], [11, 1])
+    equal("펼치면 브랜치 끝의 배포를 건너뛴 실행을 찾는다", [monitor.reason(monitor.gaps[0])?.id, FakeGitHub.count("/jobs")], [11, 1])
     await cycle(after: 5)
     equal("읽은 잡은 다시 읽지 않는다", FakeGitHub.count("/jobs"), 0)
     runs.insert((12, "c4", "workflow_dispatch", "success"), at: 0)
     await cycle(after: 1900)
-    equal("같은 커밋을 다시 돌려 배포 잡이 돌았으면 건너뛰었다고 하지 않는다", monitor.skippedRun(monitor.gaps[0])?.id, nil)
+    equal("같은 커밋을 다시 돌려 배포 잡이 돌았으면 건너뛰었다고 하지 않는다", monitor.reason(monitor.gaps[0])?.id, nil)
     runs = [(11, "c4", "pull_request", "skipped"), (10, "c3", "push", "skipped")]
     await cycle(after: 1900)
-    equal("PR 실행과 앞 커밋의 실행은 이유로 쓰지 않는다", monitor.skippedRun(monitor.gaps[0])?.id, nil)
+    equal("PR 실행과 앞 커밋의 실행은 이유로 쓰지 않는다", monitor.reason(monitor.gaps[0])?.id, nil)
     monitor.expandedGaps = []
     runs = []
     monitor.prefs.watchReleases = false

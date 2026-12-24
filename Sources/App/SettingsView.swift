@@ -19,8 +19,15 @@ struct SettingsView: View {
     @State private var tokenVersion = 0
     @State private var notificationsBlocked = false
 
-    private enum Page: String, CaseIterable {
-        case account = "계정과 조직", rules = "실행과 알림", usage = "GitHub 호출"
+    private enum Page: CaseIterable {
+        case account, rules, usage
+        var title: String {
+            switch self {
+            case .account: return L("계정과 조직", "Account")
+            case .rules: return L("실행과 알림", "Runs & Alerts")
+            case .usage: return L("GitHub 호출", "GitHub Usage")
+            }
+        }
     }
     @State private var page = Page.account
 
@@ -31,14 +38,14 @@ struct SettingsView: View {
                     .frame(width: 48, height: 48).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: Style.tight) {
                     Text("CI Glance").font(Style.title)
-                    Text(monitor.prefs.isConfigured ? monitor.glance.text : "계정을 확인하고 조직을 고르세요.")
+                    Text(monitor.prefs.isConfigured ? monitor.glance.text : L("계정을 확인하고 조직을 고르세요.", "Choose an account and an organization."))
                         .font(Style.detail).foregroundColor(Style.secondary)
                 }
                 Spacer()
             }
             .padding(.horizontal, Style.inset).padding(.vertical, 12)
-            Picker("설정 구역", selection: $page) {
-                ForEach(Page.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            Picker(L("설정 구역", "Settings section"), selection: $page) {
+                ForEach(Page.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 20)
             Form {
@@ -106,58 +113,58 @@ struct SettingsView: View {
                     choice(name, symbol: "person.circle", selected: name == selectedAccount) { pickAccount(name) }
                 }
                 if let accountNote { note(accountNote) }
-                else if accounts.isEmpty { ProgressView().controlSize(.small).accessibilityLabel("계정 불러오는 중") }
+                else if accounts.isEmpty { ProgressView().controlSize(.small).accessibilityLabel(L("계정 불러오는 중", "Loading accounts")) }
                 else if !selectedAccount.isEmpty && !accounts.contains(selectedAccount) {
-                    note("저장한 계정이 gh 목록에 없습니다. 다른 계정을 선택하세요.")
+                    note(L("저장한 계정이 gh 목록에 없습니다. 다른 계정을 선택하세요.", "The saved account is no longer in gh. Choose another one."))
                 }
             } else {
-                note("키체인에 저장한 토큰을 사용합니다.")
+                note(L("키체인에 저장한 토큰을 사용합니다.", "Using the token saved in the keychain."))
             }
         } header: {
             HStack {
-                Text("1. GitHub 계정")
+                Text(L("1. GitHub 계정", "1. GitHub account"))
                 Spacer()
-                Button("다시 불러오기") { reload += 1 }.buttonStyle(.borderless).font(Style.detail)
+                Button(L("다시 불러오기", "Reload")) { reload += 1 }.buttonStyle(.borderless).font(Style.detail)
             }
         }
     }
 
     private var advancedFields: some View {
         Section {
-            DisclosureGroup("고급 설정", isExpanded: $advanced) {
-                Picker("인증", selection: $monitor.prefs.method) {
-                    Text("gh CLI 로그인").tag(Prefs.Method.gh)
-                    Text("붙여 넣은 토큰").tag(Prefs.Method.pasted)
+            DisclosureGroup(L("고급 설정", "Advanced"), isExpanded: $advanced) {
+                Picker(L("인증", "Sign-in"), selection: $monitor.prefs.method) {
+                    Text(L("gh CLI 로그인", "gh CLI")).tag(Prefs.Method.gh)
+                    Text(L("붙여 넣은 토큰", "Pasted token")).tag(Prefs.Method.pasted)
                 }.pickerStyle(.segmented)
                 if monitor.prefs.method == .gh {
                     HStack {
-                        TextField("gh 위치", text: $ghPathDraft, prompt: Text("자동으로 찾기")).onSubmit(savePath)
-                        Button("저장", action: savePath).disabled(ghPathDraft == monitor.prefs.ghPath)
-                            .accessibilityLabel("gh 위치 저장")
+                        TextField(L("gh 위치", "gh location"), text: $ghPathDraft, prompt: Text(L("자동으로 찾기", "Find automatically"))).onSubmit(savePath)
+                        Button(L("저장", "Save"), action: savePath).disabled(ghPathDraft == monitor.prefs.ghPath)
+                            .accessibilityLabel(L("gh 위치 저장", "Save gh location"))
                     }
-                    note("gh의 활성 계정은 바꾸지 않습니다. 토큰은 메모리에만 둡니다.")
+                    note(L("gh의 활성 계정은 바꾸지 않습니다. 토큰은 메모리에만 둡니다.", "The active gh account is not changed. The token is kept in memory only."))
                 } else {
-                    SecureField("토큰", text: $tokenDraft, prompt: Text("github_pat_…"))
+                    SecureField(L("토큰", "Token"), text: $tokenDraft, prompt: Text("github_pat_…"))
                     HStack {
-                        Button("키체인에 저장", action: saveToken).disabled(!GH.isToken(trimmedToken))
-                        Button("저장한 토큰 지우기") {
+                        Button(L("키체인에 저장", "Save to keychain"), action: saveToken).disabled(!GH.isToken(trimmedToken))
+                        Button(L("저장한 토큰 지우기", "Delete saved token")) {
                             guard !isDemo else { return }
                             Keychain.delete()
-                            tokenNote = "토큰을 지웠습니다."
+                            tokenNote = L("토큰을 지웠습니다.", "Token deleted.")
                             tokenVersion += 1
                             monitor.reconnect()
                         }
                     }.disabled(isDemo)
-                    note(tokenNote ?? "필요한 권한은 Actions 읽기와 Metadata 읽기입니다.")
+                    note(tokenNote ?? L("필요한 권한은 Actions 읽기와 Metadata 읽기입니다.", "Required permissions: read access to Actions and Metadata."))
                 }
             }
         }
     }
 
     private var organization: some View {
-        Section("2. 지켜볼 조직") {
+        Section(L("2. 지켜볼 조직", "2. Organization to watch")) {
             if monitor.prefs.method == .gh && selectedAccount.isEmpty {
-                note("먼저 위에서 계정을 고르세요.")
+                note(L("먼저 위에서 계정을 고르세요.", "Choose an account above first."))
             } else {
                 organizationFields
             }
@@ -165,23 +172,23 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var organizationFields: some View {
-        if draftAccount != nil { note("조직을 고르면 계정과 조직이 함께 바뀝니다.") }
-        if loadingOwners { ProgressView().controlSize(.small).accessibilityLabel("조직 불러오는 중") }
+        if draftAccount != nil { note(L("조직을 고르면 계정과 조직이 함께 바뀝니다.", "The account changes when you choose an organization.")) }
+        if loadingOwners { ProgressView().controlSize(.small).accessibilityLabel(L("조직 불러오는 중", "Loading organizations")) }
         ForEach(ownerChoices, id: \.self) { name in
             let personal = name == owners.first
-            choice(personal ? "\(name) (내 계정)" : name,
+            choice(personal ? L("\(name) (내 계정)", "\(name) (my account)") : name,
                    symbol: personal ? "person" : "building.2",
                    selected: draftAccount == nil && name == monitor.prefs.owner) { pickOwner(name) }
         }
         HStack {
-            TextField("직접 쓰기", text: $ownerDraft, prompt: Text("조직 이름"))
+            TextField(L("직접 쓰기", "Other"), text: $ownerDraft, prompt: Text(L("조직 이름", "Organization name")))
                 .onSubmit(saveOwner)
-            Button("저장", action: saveOwner)
+            Button(L("저장", "Save"), action: saveOwner)
                 .disabled(!Prefs.isOwner(ownerDraft) || (draftAccount == nil && ownerDraft == monitor.prefs.owner))
-                .accessibilityLabel("조직 이름 저장")
+                .accessibilityLabel(L("조직 이름 저장", "Save organization name"))
         }
         if !ownerDraft.isEmpty && !Prefs.isOwner(ownerDraft) {
-            note("영문자, 숫자, 하이픈, 밑줄만 쓸 수 있습니다. 하이픈으로 시작할 수 없습니다.")
+            note(L("영문자, 숫자, 하이픈, 밑줄만 쓸 수 있습니다. 하이픈으로 시작할 수 없습니다.", "Use only letters, digits, hyphens and underscores. It can't start with a hyphen."))
         }
         if let ownerNote { note(ownerNote) }
     }
@@ -220,9 +227,9 @@ struct SettingsView: View {
         guard !isDemo else { return }
         do {
             try Keychain.save(trimmedToken)
-            tokenNote = "토큰을 저장했습니다."
+            tokenNote = L("토큰을 저장했습니다.", "Token saved.")
         } catch {
-            tokenNote = "키체인에 저장하지 못했습니다."
+            tokenNote = L("키체인에 저장하지 못했습니다.", "Can't save to the keychain.")
         }
         tokenDraft = ""
         tokenVersion += 1
@@ -262,7 +269,7 @@ struct SettingsView: View {
             let found = try await monitor.owners(prefs)
             guard !Task.isCancelled else { return }
             owners = found.names
-            ownerNote = found.partial ? "SSO 승인을 받지 않은 조직은 목록에 없습니다. 이름을 직접 써 주세요." : nil
+            ownerNote = found.partial ? L("SSO 승인을 받지 않은 조직은 목록에 없습니다. 이름을 직접 써 주세요.", "Organizations without SSO authorization are not listed. Type the name instead.") : nil
         } catch {
             guard !Task.isCancelled else { return }
             owners = []
@@ -271,7 +278,7 @@ struct SettingsView: View {
             case let error as TokenError: trouble = .token(error)
             case APIError.unauthorized: trouble = .unauthorized
             case APIError.denied:
-                ownerNote = "이 토큰으로는 조직 목록을 볼 수 없습니다. 이름을 직접 써 주세요."
+                ownerNote = L("이 토큰으로는 조직 목록을 볼 수 없습니다. 이름을 직접 써 주세요.", "This token can't list organizations. Type the name instead.")
                 return
             default: trouble = .offline
             }
@@ -282,48 +289,48 @@ struct SettingsView: View {
     // MARK: - 판정과 알림
 
     private var deploys: some View {
-        Section("실행 판정 (자동 저장)") {
-            TextField("배포 잡 이름에 들어가는 말", text: $monitor.prefs.deployKeywords)
-            TextField("손으로 배포하는 브랜치", text: $monitor.prefs.manualBranches)
-            Stepper("최근 \(monitor.prefs.windowDays)일의 실행을 봅니다", value: $monitor.prefs.windowDays, in: 1...30)
-            note("실행은 성공했는데 배포 잡을 모두 건너뛰었으면 「배포 안 됨」으로 보입니다. 손으로 배포하는 브랜치는 「배포 대기」로 보이고, 운영 배포를 판정한 레포에서는 「운영에 안 나간 변경」이 대신합니다. 여러 개는 쉼표로 나눕니다.")
+        Section(L("실행 판정 (자동 저장)", "Runs (saved automatically)")) {
+            TextField(L("배포 잡 이름에 들어가는 말", "Deploy job names contain"), text: $monitor.prefs.deployKeywords)
+            TextField(L("손으로 배포하는 브랜치", "Manually deployed branches"), text: $monitor.prefs.manualBranches)
+            Stepper(L("최근 \(monitor.prefs.windowDays)일의 실행을 봅니다", "Show runs from the last " + plural(monitor.prefs.windowDays, "day")), value: $monitor.prefs.windowDays, in: 1...30)
+            note(L("실행은 성공했는데 배포 잡을 모두 건너뛰었으면 「배포 안 됨」으로 보입니다. 손으로 배포하는 브랜치는 「배포 대기」로 보이고, 운영 배포를 판정한 레포에서는 「운영에 안 나간 변경」이 대신합니다. 여러 개는 쉼표로 나눕니다.", "A successful run that skipped every deploy job is shown as “Not deployed”. On manually deployed branches it is “Ready to deploy”, or listed under “Not in production” when production deployments are tracked. Separate values with commas."))
         }
     }
 
     private var releases: some View {
-        Section("운영 배포 판정 (자동 저장)") {
-            Toggle("병합했지만 운영에 안 나간 변경 보기", isOn: $monitor.prefs.watchReleases)
+        Section(L("운영 배포 판정 (자동 저장)", "Production deployments (saved automatically)")) {
+            Toggle(L("병합했지만 운영에 안 나간 변경 보기", "Show merged changes not in production"), isOn: $monitor.prefs.watchReleases)
             if monitor.prefs.watchReleases {
-                TextField("운영 환경 이름", text: $monitor.prefs.releaseEnvironments)
-                TextField("배포와 상관없는 경로", text: $monitor.prefs.releaseIgnore)
-                Stepper("병합 뒤 \(monitor.prefs.releaseDays)일이 지나면 세고 알립니다", value: $monitor.prefs.releaseDays, in: 1...30)
-                note("GitHub의 배포 기록에서 마지막으로 성공한 운영 배포와 배포하는 브랜치를 비교합니다. 바뀐 파일이 모두 상관없는 경로에 있으면 세지 않습니다. 여러 개는 쉼표로 나누고, *를 쓸 수 있습니다.")
+                TextField(L("운영 환경 이름", "Production environments"), text: $monitor.prefs.releaseEnvironments)
+                TextField(L("배포와 상관없는 경로", "Paths that need no deploy"), text: $monitor.prefs.releaseIgnore)
+                Stepper(L("병합 뒤 \(monitor.prefs.releaseDays)일이 지나면 세고 알립니다", "Count and notify " + plural(monitor.prefs.releaseDays, "day") + " after a merge"), value: $monitor.prefs.releaseDays, in: 1...30)
+                note(L("GitHub의 배포 기록에서 마지막으로 성공한 운영 배포와 배포하는 브랜치를 비교합니다. 바뀐 파일이 모두 상관없는 경로에 있으면 세지 않습니다. 여러 개는 쉼표로 나누고, *를 쓸 수 있습니다.", "Compares the last successful production deployment on GitHub with its branch. Changes only in the paths above are not counted. Separate values with commas. You can use *."))
                 let counts = monitor.releaseCounts
                 if counts.judged + counts.none > 0 {
-                    note("운영 배포를 판정한 레포는 \(counts.judged)개입니다. 운영 배포 기록이 없는 레포 \(counts.none)개는 판정하지 않습니다.")
+                    note(L("운영 배포를 판정한 레포는 \(counts.judged)개입니다. 운영 배포 기록이 없는 레포 \(counts.none)개는 판정하지 않습니다.", "Repos tracked: \(counts.judged). Repos without production deployments, not tracked: \(counts.none)."))
                 }
             }
         }
     }
 
     private var alerts: some View {
-        Section("알림") {
-            Toggle(monitor.prefs.watchReleases ? "실패, 다시 성공, 늦어진 운영 배포 알리기" : "실패했을 때와 다시 성공했을 때 알리기", isOn: $monitor.prefs.notify)
+        Section(L("알림", "Notifications")) {
+            Toggle(monitor.prefs.watchReleases ? L("실패, 다시 성공, 늦어진 운영 배포 알리기", "Failures, recoveries and overdue deployments") : L("실패했을 때와 다시 성공했을 때 알리기", "Failures and recoveries"), isOn: $monitor.prefs.notify)
             if monitor.prefs.notify {
                 if notificationsBlocked {
                     HStack {
-                        note("macOS 설정에서 CI Glance의 알림이 꺼져 있습니다.")
+                        note(L("macOS 설정에서 CI Glance의 알림이 꺼져 있습니다.", "Notifications for CI Glance are off in System Settings."))
                         Spacer()
-                        Button("알림 설정 열기") {
+                        Button(L("알림 설정 열기", "Open Notification Settings")) {
                             NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
                         }
                     }
                 }
-                Toggle("알림을 끄는 시간대", isOn: $monitor.prefs.quiet.enabled)
+                Toggle(L("알림을 끄는 시간대", "Quiet hours"), isOn: $monitor.prefs.quiet.enabled)
                 if monitor.prefs.quiet.enabled {
-                    DatePicker("시작", selection: minutes(\.start), displayedComponents: .hourAndMinute)
-                    DatePicker("끝", selection: minutes(\.end), displayedComponents: .hourAndMinute)
-                    note("이 시간대의 알림은 나중에 다시 보내지 않습니다. 목록에는 그대로 보입니다.")
+                    DatePicker(L("시작", "From"), selection: minutes(\.start), displayedComponents: .hourAndMinute)
+                    DatePicker(L("끝", "To"), selection: minutes(\.end), displayedComponents: .hourAndMinute)
+                    note(L("이 시간대의 알림은 나중에 다시 보내지 않습니다. 목록에는 그대로 보입니다.", "Notifications in this period are not sent later. The list still shows everything."))
                 }
             }
         }
@@ -348,21 +355,21 @@ struct SettingsView: View {
     }
 
     private var status: some View {
-        Section("GitHub 호출") {
-            LabeledContent("지난 1시간에 보낸 요청", value: "\(monitor.usage.sent)번")
-            LabeledContent("그중 한도를 쓴 요청", value: "\(monitor.usage.counted)번")
+        Section(L("GitHub 호출", "GitHub Usage")) {
+            LabeledContent(L("지난 1시간에 보낸 요청", "Requests in the last hour"), value: L("\(monitor.usage.sent)번", "\(monitor.usage.sent)"))
+            LabeledContent(L("그중 한도를 쓴 요청", "Counted against the limit"), value: L("\(monitor.usage.counted)번", "\(monitor.usage.counted)"))
             if let rate = monitor.usage.rate {
                 VStack(alignment: .leading, spacing: Style.gap) {
-                    LabeledContent("남은 한도", value: "\(rate.limit)번 중 \(rate.remaining)번")
+                    LabeledContent(L("남은 한도", "Remaining"), value: L("\(rate.limit)번 중 \(rate.remaining)번", "\(rate.remaining) of \(rate.limit)"))
                     ProgressView(value: Double(rate.remaining), total: Double(max(1, rate.limit)))
-                        .accessibilityLabel("남은 호출 한도")
-                    note("\(Format.time(rate.reset))에 한도가 풀립니다.")
+                        .accessibilityLabel(L("남은 호출 한도", "Remaining requests"))
+                    note(L("\(Format.time(rate.reset))에 한도가 풀립니다.", "The limit resets at \(Format.time(rate.reset))."))
                 }
             }
-            LabeledContent("앱 버전") {
+            LabeledContent(L("앱 버전", "App version")) {
                 HStack {
                     Text(Bundle.main.object(forInfoDictionaryKey: "CIGlanceBuild") as? String ?? "?")
-                    Button("업데이트 확인") { Task { await monitor.checkForUpdate(manual: !isDemo) } }
+                    Button(L("업데이트 확인", "Check for updates")) { Task { await monitor.checkForUpdate(manual: !isDemo) } }
                         .disabled(isDemo || [.checking].contains(monitor.update) || { if case .installing = monitor.update { return true }; return false }())
                 }
             }
@@ -373,15 +380,15 @@ struct SettingsView: View {
     @ViewBuilder private var updateState: some View {
         switch monitor.update {
         case .none: EmptyView()
-        case .checking: note("새 판을 확인하는 중입니다.")
-        case .upToDate: note("최신 판입니다. 하루에 한 번 새 판을 확인합니다.")
+        case .checking: note(L("새 판을 확인하는 중입니다.", "Checking for a new version."))
+        case .upToDate: note(L("최신 판입니다. 하루에 한 번 새 판을 확인합니다.", "You have the latest version. The app checks once a day."))
         case .available(let release):
             HStack {
-                note("새 판 \(release.version)이 있습니다.")
+                note(L("새 판 \(release.version)이 있습니다.", "Version \(release.version) is available."))
                 Spacer()
-                Button("업데이트") { installUpdate() }
+                Button(L("업데이트", "Update")) { installUpdate() }
             }
-        case .installing(let release): note("\(release.version)을 받아 검증하는 중입니다. 끝나면 앱을 다시 켭니다.")
+        case .installing(let release): note(L("\(release.version)을 받아 검증하는 중입니다. 끝나면 앱을 다시 켭니다.", "Downloading and verifying \(release.version). The app restarts when it is done."))
         case .failed(let text, _): note(text)
         }
     }

@@ -8,17 +8,17 @@ struct LoginItem: View {
     @State private var changing = false
 
     var body: some View {
-        Section("시작") {
-            Toggle("로그인할 때 CI Glance 열기", isOn: Binding(
+        Section(L("시작", "Startup")) {
+            Toggle(L("로그인할 때 CI Glance 열기", "Open CI Glance at login"), isOn: Binding(
                 get: { status == .enabled || status == .requiresApproval },
                 set: change))
                 .disabled(isDemo || changing)
             if status == .requiresApproval {
-                Button("시스템 설정에서 로그인 항목 승인하기") { SMAppService.openSystemSettingsLoginItems() }
+                Button(L("시스템 설정에서 로그인 항목 승인하기", "Approve in System Settings")) { SMAppService.openSystemSettingsLoginItems() }
             }
             // 한 번도 등록하지 않은 앱의 상태도 notFound다. 그래서 바꾸려다 실패했을 때만 알린다.
             if failed {
-                Text("로그인 항목을 바꾸지 못했습니다. 앱 위치와 시스템 설정의 로그인 항목을 확인해 주세요.")
+                Text(L("로그인 항목을 바꾸지 못했습니다. 앱 위치와 시스템 설정의 로그인 항목을 확인해 주세요.", "Can't change the login item. Check where the app is installed and Login Items in System Settings."))
                     .font(Style.detail)
             }
         }

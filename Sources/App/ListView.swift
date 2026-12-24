@@ -33,8 +33,8 @@ struct ListView: View {
             if monitor.prefs.isConfigured {
                 Divider()
                 switch picking {
-                case .repos: PickList(title: "레포", names: monitor.repoNames, picked: $monitor.prefs.repos) { picking = nil }
-                case .branches: PickList(title: "브랜치", names: monitor.branchNames, picked: $monitor.prefs.branches) { picking = nil }
+                case .repos: PickList(title: L("레포", "Repos"), names: monitor.repoNames, picked: $monitor.prefs.repos) { picking = nil }
+                case .branches: PickList(title: L("브랜치", "Branches"), names: monitor.branchNames, picked: $monitor.prefs.branches) { picking = nil }
                 case .hidden: hiddenList
                 case .reviewed: reviewedList
                 case nil: list(model)
@@ -45,11 +45,11 @@ struct ListView: View {
             Divider()
             if let recent = monitor.prefs.hidden.first, recent.line == undoLine, picking == nil {
                 HStack {
-                    Text("\(recent.title) 실행을 계속 숨깁니다").lineLimit(1).truncationMode(.middle)
+                    Text(L("\(recent.title) 실행을 계속 숨깁니다", "\(recent.title) stays hidden")).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Button("되돌리기") { restore(recent.line) }.keyboardShortcut("z")
+                    Button(L("되돌리기", "Undo")) { restore(recent.line) }.keyboardShortcut("z")
                     Button { undoLine = nil } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.plain).accessibilityLabel("안내 닫기")
+                        .buttonStyle(.plain).accessibilityLabel(L("안내 닫기", "Dismiss"))
                 }
                 .font(Style.detail).padding(.horizontal, 12).padding(.top, 8)
             }
@@ -76,7 +76,7 @@ struct ListView: View {
 
     private var waitingText: String {
         let pending = Status.Summary(RunList.listed(monitor.items, covered: monitor.coveredBranches)).deployPending
-        return [("배포 대기", pending), ("운영에 안 나간 레포", monitor.freshCount)]
+        return [(L("배포 대기", "Ready to deploy"), pending), (L("운영에 안 나간 레포", "Not in production"), monitor.freshCount)]
             .filter { $0.1 > 0 }.map { ", \($0.0) \($0.1)" }.joined()
     }
 
@@ -86,13 +86,13 @@ struct ListView: View {
                 let glance = monitor.glance
                 if case let .busy(failed, running, undeployed, waiting, unsure, overdue) = headline(glance) {
                     let counts: [(String, Int, Color)] = [
-                        ("실패", failed, Style.ink(.failed, scheme)),
-                        ("배포 안 됨", undeployed, Style.ink(.undeployed, scheme)),
-                        ("승인 대기", waiting, Style.ink(.waiting, scheme)),
-                        ("운영 대기", overdue, Style.ink(.undeployed, scheme)),
-                        ("도는 중", running, .primary),
-                        ("새 병합", monitor.freshCount, Style.secondary),
-                        ("확인 못 한 레포", unsure, Style.secondary)
+                        (L("실패", "Failed"), failed, Style.ink(.failed, scheme)),
+                        (L("배포 안 됨", "Not deployed"), undeployed, Style.ink(.undeployed, scheme)),
+                        (L("승인 대기", "Needs approval"), waiting, Style.ink(.waiting, scheme)),
+                        (L("운영 대기", "Overdue"), overdue, Style.ink(.undeployed, scheme)),
+                        (L("도는 중", "Running"), running, .primary),
+                        (L("새 병합", "New merges"), monitor.mergedCount, Style.secondary),
+                        (L("확인 못 한 레포", "Unchecked"), unsure, Style.secondary)
                     ]
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 14) {
@@ -111,28 +111,28 @@ struct ListView: View {
                         Text(headline(glance).text).font(Style.heading).fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(glance.text + (monitor.freshCount > 0 ? ", 새 병합 \(monitor.freshCount)" : ""))
+                    .accessibilityLabel(glance.text + (monitor.mergedCount > 0 ? ", " + L("새 병합 \(monitor.mergedCount)", "New merges \(monitor.mergedCount)") : ""))
                     .accessibilityAddTraits(.isHeader)
                 } else {
                     HStack(spacing: Style.gap) {
                         if glance == .good { StatusGlyph(state: .success) }
                         // 수동 배포 브랜치는 배포를 기다리는 것이 정상이지만, 배포까지 끝났다고 읽히면 안 된다.
                         let waiting = glance == .good ? waitingText : ""
-                        Text(waiting.isEmpty ? glance.text : "실행은 모두 성공했습니다" + waiting).font(Style.title)
+                        Text(waiting.isEmpty ? glance.text : L("실행은 모두 성공했습니다", "All runs passed") + waiting).font(Style.title)
                             .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                     }
                 }
                 if monitor.prefs.isConfigured {
                     HStack(spacing: 6) {
                         if let count = reviewedCount(glance) {
-                            Text("확인함 \(count)").fixedSize().accessibilityHidden(true)
+                            Text(L("확인함 \(count)", "Reviewed \(count)")).fixedSize().accessibilityHidden(true)
                             Divider().frame(height: 10)
                         }
                         Text(monitor.prefs.owner).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
-                        Text("레포 \(monitor.pickedCount)개").fixedSize()
+                        Text(L("레포 \(monitor.pickedCount)개", plural(monitor.pickedCount, "repo"))).fixedSize()
                         if let time = monitor.infoTime {
                             Divider().frame(height: 10)
-                            Text(monitor.isLost ? "\(Format.time(time)) 기준" : "\(Format.time(time)) 확인")
+                            Text(monitor.isLost ? L("\(Format.time(time)) 기준", "As of \(Format.time(time))") : L("\(Format.time(time)) 확인", "Checked \(Format.time(time))"))
                                 .fixedSize().foregroundColor(monitor.isLost ? .primary : Style.secondary)
                         }
                     }
@@ -140,13 +140,13 @@ struct ListView: View {
                 }
             }
             Spacer(minLength: 0)
-            if monitor.isChecking { ProgressView().controlSize(.small).accessibilityLabel("확인하는 중") }
+            if monitor.isChecking { ProgressView().controlSize(.small).accessibilityLabel(L("확인하는 중", "Checking")) }
             if monitor.prefs.isConfigured {
                 Button { monitor.refreshNow() } label: { Image(systemName: "arrow.clockwise") }
-                    .help("지금 확인").accessibilityLabel("지금 확인")
+                    .help(L("지금 확인", "Check now")).accessibilityLabel(L("지금 확인", "Check now"))
             }
             Button(action: openSettings) { Image(systemName: "gearshape") }
-                .help("설정").accessibilityLabel("설정")
+                .help(L("설정", "Settings")).accessibilityLabel(L("설정", "Settings"))
         }
         .buttonStyle(ToolButton())
         .padding(.horizontal, Style.inset).padding(.vertical, 12)
@@ -155,21 +155,21 @@ struct ListView: View {
     @ViewBuilder private var notices: some View {
         if let notice = monitor.trouble?.notice { Notice(text: notice.text, action: notice.action, run: act) }
         if monitor.trouble == nil, let rate = monitor.usage.rate, (Schedule.slowdown(rate, now: Date()) ?? 4) > 1 {
-            Notice(text: "GitHub 호출 한도가 \(rate.limit)번 중 \(rate.remaining)번 남아 확인 간격을 늘렸습니다. \(Format.time(rate.reset))에 풀립니다.")
+            Notice(text: L("GitHub 호출 한도가 \(rate.limit)번 중 \(rate.remaining)번 남아 확인 간격을 늘렸습니다. \(Format.time(rate.reset))에 풀립니다.", "\(rate.remaining) of \(rate.limit) GitHub requests left, so checks are less frequent. Resets at \(Format.time(rate.reset))."))
         }
-        if monitor.ssoPartial { Notice(text: "SSO 승인을 받지 않아 빠진 레포가 있습니다.") }
+        if monitor.ssoPartial { Notice(text: L("SSO 승인을 받지 않아 빠진 레포가 있습니다.", "Some repos are missing because SSO access is not authorized.")) }
         let denied = monitor.deniedRepos
-        if !denied.isEmpty { repoNotice("볼 권한이 없는 레포", denied) }
+        if !denied.isEmpty { repoNotice(L("볼 권한이 없는 레포", "Repos you can't access"), denied) }
         let unsure = monitor.unsureRepos.filter { !denied.contains($0) }
-        if !unsure.isEmpty, !monitor.isLost { repoNotice("새로 확인하지 못한 레포", unsure) }
+        if !unsure.isEmpty, !monitor.isLost { repoNotice(L("새로 확인하지 못한 레포", "Repos not checked recently"), unsure) }
         let releases = monitor.unsureReleases
         if !releases.isEmpty, !monitor.isLost {
-            repoNotice("운영 배포를 확인하지 못한 레포", releases, note: ". 토큰에 Deployments와 Contents 읽기 권한이 있는지 확인해 주세요.")
+            repoNotice(L("운영 배포를 확인하지 못한 레포", "Production deployments not checked"), releases, note: L(". 토큰에 Deployments와 Contents 읽기 권한이 있는지 확인해 주세요.", ". Check that the token can read Deployments and Contents."))
         }
     }
 
     private func repoNotice(_ title: String, _ names: [String], note: String = "") -> some View {
-        Notice(text: "\(title) \(names.count)개: \(names.prefix(3).joined(separator: ", "))\(names.count > 3 ? " 등" : "")\(note)")
+        Notice(text: title + L(" \(names.count)개: ", " (\(names.count)): ") + names.prefix(3).joined(separator: ", ") + (names.count > 3 ? L(" 등", " and more") : "") + note)
             .help(names.joined(separator: "\n"))
     }
 
@@ -190,9 +190,9 @@ struct ListView: View {
     private func searchBar(_ count: Int) -> some View {
         HStack(spacing: Style.gap) {
             Image(systemName: "magnifyingglass").foregroundColor(Style.secondary).accessibilityHidden(true)
-            TextField("레포, 브랜치, 워크플로, 제목, PR 번호", text: $query)
+            TextField(L("레포, 브랜치, 워크플로, 제목, PR 번호", "Repo, branch, workflow, title, PR number"), text: $query)
                 .textFieldStyle(.plain).focused($searchFocused)
-                .accessibilityLabel("실행 검색")
+                .accessibilityLabel(L("실행 검색", "Search runs"))
                 .onAppear { DispatchQueue.main.async { searchFocused = true } }
                 .onChange(of: query) { _ in selection = nil }
                 .onExitCommand(perform: closeSearch)
@@ -201,10 +201,10 @@ struct ListView: View {
                     selection = keyboardList.rows.first?.id
                 }
             if filtering {
-                Text("검색 결과 \(count)개").font(Style.caption).monospacedDigit().foregroundColor(Style.secondary).fixedSize()
+                Text(L("검색 결과 \(count)개", "\(count) found")).font(Style.caption).monospacedDigit().foregroundColor(Style.secondary).fixedSize()
             }
             Button(action: closeSearch) { Image(systemName: "xmark.circle.fill") }
-                .buttonStyle(.plain).foregroundColor(Style.secondary).accessibilityLabel("검색 닫기")
+                .buttonStyle(.plain).foregroundColor(Style.secondary).accessibilityLabel(L("검색 닫기", "Close search"))
         }
         .padding(.horizontal, 10).frame(height: 30)
         .background(Style.surface, in: RoundedRectangle(cornerRadius: Style.radius))
@@ -218,16 +218,16 @@ struct ListView: View {
                 picking = nil
                 if showSearch { searchFocused = true }
                 showSearch = true
-            } label: { Label("검색", systemImage: "magnifyingglass").fixedSize() }
+            } label: { Label(L("검색", "Search"), systemImage: "magnifyingglass").fixedSize() }
             .keyboardShortcut("f").buttonStyle(ToolButton(active: showSearch))
-            .accessibilityLabel("실행 검색").help("실행 검색 (⌘F)")
-            filterButton("레포", monitor.prefs.repos, .repos)
-            filterButton("브랜치", monitor.prefs.branches, .branches)
+            .accessibilityLabel(L("실행 검색", "Search runs")).help(L("실행 검색 (⌘F)", "Search runs (⌘F)"))
+            filterButton(L("레포", "Repos"), monitor.prefs.repos, .repos)
+            filterButton(L("브랜치", "Branches"), monitor.prefs.branches, .branches)
             Spacer(minLength: 4)
             Toggle(isOn: $monitor.prefs.mineOnly) {
-                Label("내 실행만", systemImage: "person.crop.circle")
+                Label(L("내 실행만", "My runs"), systemImage: "person.crop.circle")
             }.toggleStyle(.button).buttonStyle(ToolButton(active: monitor.prefs.mineOnly))
-            .help("목록과 알림의 범위를 함께 줄입니다")
+            .help(L("목록과 알림의 범위를 함께 줄입니다", "Limits both the list and the notifications"))
         }
         .controlSize(.small)
         .padding(.horizontal, Style.gap).padding(.bottom, Style.gap)
@@ -237,26 +237,26 @@ struct ListView: View {
     private var filterScope: some View {
         HStack(spacing: Style.gap) {
             Image(systemName: "bell").accessibilityHidden(true)
-            Text("알림도 이 범위의 실행만 받습니다.")
+            Text(L("알림도 이 범위의 실행만 받습니다.", "Notifications are limited to this filter too."))
             Spacer(minLength: 4)
-            Button("범위 초기화") { monitor.prefs.clearFilters() }.buttonStyle(.link)
+            Button(L("범위 초기화", "Clear filters")) { monitor.prefs.clearFilters() }.buttonStyle(.link)
         }
         .font(Style.caption).foregroundColor(Style.secondary)
         .padding(.horizontal, Style.inset).padding(.bottom, Style.gap)
     }
 
     private func filterButton(_ title: String, _ picked: Set<String>, _ target: Picking) -> some View {
-        let value = picked.isEmpty ? "모두" : picked.count == 1 ? picked.first! : "\(picked.count)개"
+        let value = picked.isEmpty ? L("모두", "all") : picked.count == 1 ? picked.first! : L("\(picked.count)개", "\(picked.count)")
         return Button { picking = picking == target ? nil : target } label: {
             HStack(spacing: Style.tight) {
                 Image(systemName: target == .repos ? "shippingbox" : "arrow.triangle.branch")
-                Text(picked.isEmpty ? title : "\(title) \(value)").lineLimit(1).truncationMode(.middle)
+                Text(picked.isEmpty ? title : picked.count == 1 ? value : "\(title) \(value)").lineLimit(1).truncationMode(.middle)
                 Image(systemName: picking == target ? "chevron.up" : "chevron.down").imageScale(.small)
             }
             .frame(maxWidth: 104, alignment: .leading).fixedSize(horizontal: picked.isEmpty, vertical: true)
         }
         .buttonStyle(ToolButton(active: !picked.isEmpty || picking == target))
-        .accessibilityLabel("\(title) 거르기, \(value)").help("목록과 알림의 범위를 함께 줄입니다")
+        .accessibilityLabel(L("\(title) 거르기, \(value)", "Filter \(title.lowercased()), \(value)")).help(L("목록과 알림의 범위를 함께 줄입니다", "Limits both the list and the notifications"))
     }
 
     // MARK: - 목록
@@ -268,26 +268,26 @@ struct ListView: View {
                 Spacer()
                 if filtering {
                     Image(systemName: "magnifyingglass").font(Style.emptySymbol).foregroundColor(Style.secondary).accessibilityHidden(true)
-                    Text("검색어와 일치하는 실행이 없습니다").font(Style.heading)
+                    Text(L("검색어와 일치하는 실행이 없습니다", "No matching runs")).font(Style.heading)
                     if monitor.prefs.hasFilters {
-                        Text("레포, 브랜치, 내 실행 필터가 적용된 목록에서 찾습니다.").font(Style.detail).foregroundColor(Style.secondary)
-                        Button("필터를 풀고 다시 찾기") { monitor.prefs.clearFilters() }
+                        Text(L("레포, 브랜치, 내 실행 필터가 적용된 목록에서 찾습니다.", "The repo, branch and My runs filters also apply to search.")).font(Style.detail).foregroundColor(Style.secondary)
+                        Button(L("필터를 풀고 다시 찾기", "Search without filters")) { monitor.prefs.clearFilters() }
                     }
-                    Button("검색 지우기") { query = ""; searchFocused = true }
+                    Button(L("검색 지우기", "Clear search")) { query = ""; searchFocused = true }
                 } else if monitor.isLoading, !monitor.isLost {
                     ProgressView()
-                    Text("실행을 불러오는 중입니다").foregroundColor(Style.secondary)
+                    Text(L("실행을 불러오는 중입니다", "Loading runs")).foregroundColor(Style.secondary)
                 } else if monitor.isLost {
                     Image(systemName: "icloud.slash").font(Style.emptySymbol).foregroundColor(Style.secondary).accessibilityHidden(true)
-                    Text("아직 불러온 실행이 없습니다").font(Style.heading)
+                    Text(L("아직 불러온 실행이 없습니다", "No runs loaded yet")).font(Style.heading)
                 } else {
                     Image(systemName: "tray").font(Style.emptySymbol).foregroundColor(Style.secondary).accessibilityHidden(true)
-                    Text("최근 \(monitor.prefs.windowDays)일 동안 조건에 맞는 실행이 없습니다").font(Style.heading)
+                    Text(L("최근 \(monitor.prefs.windowDays)일 동안 조건에 맞는 실행이 없습니다", "No matching runs in the last \(plural(monitor.prefs.windowDays, "day"))")).font(Style.heading)
                     if !monitor.prefs.hidden.isEmpty {
-                        Button("숨긴 실행 보기") { picking = .hidden }
+                        Button(L("숨긴 실행 보기", "Show hidden runs")) { picking = .hidden }
                     }
                     if monitor.prefs.hasFilters {
-                        Button("모든 실행 보기") { monitor.prefs.clearFilters() }
+                        Button(L("모든 실행 보기", "Show all runs")) { monitor.prefs.clearFilters() }
                     }
                 }
                 Spacer()
@@ -300,13 +300,13 @@ struct ListView: View {
                         ForEach(model.rows) { row in
                             VStack(alignment: .leading, spacing: 0) {
                                 if filtering {
-                                    if row.id == model.rows.first?.id { sectionTitle("검색 결과") }
+                                    if row.id == model.rows.first?.id { sectionTitle(L("검색 결과", "Search results")) }
                                 } else if row.id == model.gapStart {
-                                    sectionTitle("운영에 안 나간 변경").help("마지막으로 성공한 운영 배포와 배포하는 브랜치를 비교합니다")
+                                    sectionTitle(L("운영에 안 나간 변경", "Not in production")).help(L("마지막으로 성공한 운영 배포와 배포하는 브랜치를 비교합니다", "Compares the last successful production deployment with the branch it was deployed from"))
                                 } else if row.id == model.recentStart {
-                                    sectionTitle("최근 실행")
+                                    sectionTitle(L("최근 실행", "Recent runs"))
                                 } else if row.id == model.rows.first?.id {
-                                    sectionTitle("먼저 볼 것")
+                                    sectionTitle(L("먼저 볼 것", "Needs attention"))
                                 }
                                 Group {
                                     switch row {
@@ -323,17 +323,17 @@ struct ListView: View {
                                                 StatusGlyph(state: glyph(group, model))
                                                 Text(title).fontWeight(.medium).padding(.leading, 4)
                                                 Spacer()
-                                                Text("\(count)개").font(Style.label).monospacedDigit().foregroundColor(Style.secondary)
+                                                Text(L("\(count)개", "\(count)")).font(Style.label).monospacedDigit().foregroundColor(Style.secondary)
                                             }
                                             .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, 7).contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
                                         .background(Style.hover, in: RoundedRectangle(cornerRadius: Style.radius))
-                                        .accessibilityLabel("\(title) \(count)개")
-                                        .accessibilityValue(open ? "펼쳐짐" : "접힘")
+                                        .accessibilityLabel(L("\(title) \(count)개", "\(title), \(count)"))
+                                        .accessibilityValue(open ? L("펼쳐짐", "Expanded") : L("접힘", "Collapsed"))
                                     case let .gap(gap):
                                         GapRow(gap: gap, overdue: !gap.reviewed && monitor.isOverdue(gap),
-                                               skipped: monitor.expandedGaps.contains(gap.id) ? monitor.skippedRun(gap) : nil,
+                                               reason: monitor.expandedGaps.contains(gap.id) ? monitor.reason(gap) : nil,
                                                isOpen: monitor.expandedGaps.contains(gap.id),
                                                selected: selection == row.id, openLink: openLink,
                                                toggle: { selection = row.id; toggle(gap) }, review: { review(gap) })
@@ -370,7 +370,7 @@ struct ListView: View {
     private func timeLabel(_ run: Run) -> String {
         if let state = monitor.watched[run.repo], state.failures > 0 || monitor.isUnsure(state),
            let time = state.checkedAt {
-            return "\(Format.time(time)) 기준"
+            return L("\(Format.time(time)) 기준", "As of \(Format.time(time))")
         }
         return Format.time(run.startedAt)
     }
@@ -410,10 +410,10 @@ struct ListView: View {
     // macOS 13에서도 키보드 탐색 설정과 관계없이 목록 안에서 동작한다.
     private var keys: some View {
         HStack {
-            Button("계속 안 보기") {
+            Button(L("계속 안 보기", "Always hide")) {
                 if case let .run(item) = keyboardList.rows.first(where: { $0.id == selection }) { hide(item.run) }
             }.keyboardShortcut("k", modifiers: [.command, .shift])
-            Button("확인함 전환") {
+            Button(L("확인함 전환", "Toggle reviewed")) {
                 let rows = keyboardList.rows
                 if case let .gap(gap) = rows.first(where: { $0.id == selection }) { return review(gap) }
                 guard let index = rows.firstIndex(where: { $0.id == selection }),
@@ -423,10 +423,10 @@ struct ListView: View {
                 let after = keyboardList.rows
                 selection = after.isEmpty ? nil : after[min(index, after.count - 1)].id
             }.keyboardShortcut("k", modifiers: .command)
-            Button("다음 실행") { selection = keyboardList.move(from: selection, by: 1) }.keyboardShortcut(.downArrow, modifiers: [])
-            Button("이전 실행") { selection = keyboardList.move(from: selection, by: -1) }.keyboardShortcut(.upArrow, modifiers: [])
+            Button(L("다음 실행", "Next run")) { selection = keyboardList.move(from: selection, by: 1) }.keyboardShortcut(.downArrow, modifiers: [])
+            Button(L("이전 실행", "Previous run")) { selection = keyboardList.move(from: selection, by: -1) }.keyboardShortcut(.upArrow, modifiers: [])
             ForEach([KeyEquivalent.rightArrow, .leftArrow, .space, .return], id: \.character) { key in
-                Button("목록 조작") {
+                Button(L("목록 조작", "Use selected row")) {
                     guard let row = keyboardList.rows.first(where: { $0.id == selection }) else { return }
                     switch row {
                     case let .group(group, _):
@@ -460,9 +460,9 @@ struct ListView: View {
         VStack(spacing: 12) {
             Spacer()
             Image(systemName: "link").font(Style.emptySymbol).foregroundColor(.accentColor).accessibilityHidden(true)
-            Text("GitHub Actions 연결").font(Style.heading)
-            Text("설정에서 GitHub 계정을 확인한 뒤 조직을 고르세요.").foregroundColor(Style.secondary)
-            Button("설정 열기", action: openSettings).keyboardShortcut(.defaultAction)
+            Text(L("GitHub Actions 연결", "Connect to GitHub Actions")).font(Style.heading)
+            Text(L("설정에서 GitHub 계정을 확인한 뒤 조직을 고르세요.", "Choose your GitHub account and organization in Settings.")).foregroundColor(Style.secondary)
+            Button(L("설정 열기", "Open Settings"), action: openSettings).keyboardShortcut(.defaultAction)
             Spacer()
         }
         .frame(maxWidth: .infinity)
@@ -485,11 +485,11 @@ struct ListView: View {
     private var hiddenList: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("안 보기 \(monitor.prefs.hidden.count)개").font(Style.heading)
+                Text(L("안 보기 \(monitor.prefs.hidden.count)개", "\(monitor.prefs.hidden.count) hidden")).font(Style.heading)
                 Spacer()
-                Button("목록으로") { picking = nil }.keyboardShortcut(.cancelAction)
+                Button(L("목록으로", "Back to list")) { picking = nil }.keyboardShortcut(.cancelAction)
             }.padding(Style.inset)
-            Text("아래 브랜치와 워크플로는 새로 돌아도 목록과 알림에서 숨깁니다.")
+            Text(L("아래 브랜치와 워크플로는 새로 돌아도 목록과 알림에서 숨깁니다.", "New runs of these branches and workflows stay out of the list and the notifications."))
                 .font(Style.detail).foregroundColor(Style.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Style.inset)
             ScrollView {
@@ -501,8 +501,8 @@ struct ListView: View {
                                 Text(entry.subtitle).font(Style.detail).foregroundColor(Style.secondary)
                             }
                             Spacer()
-                            Button("다시 보기") { restore(entry.line) }
-                                .accessibilityLabel("\(entry.title), \(entry.subtitle) 다시 보기")
+                            Button(L("다시 보기", "Show again")) { restore(entry.line) }
+                                .accessibilityLabel(L("\(entry.title), \(entry.subtitle) 다시 보기", "Show \(entry.title), \(entry.subtitle) again"))
                         }
                         Divider()
                     }
@@ -525,12 +525,12 @@ struct ListView: View {
         let items = monitor.reviewedItems, gaps = monitor.reviewedGaps
         return VStack(spacing: 0) {
             HStack {
-                Text("확인함 \(items.count + gaps.count)개").font(Style.heading)
+                Text(L("확인함 \(items.count + gaps.count)개", "\(items.count + gaps.count) reviewed")).font(Style.heading)
                 Spacer()
-                if items.count + gaps.count > 1 { Button("모두 되돌리기") { unreview(items); unreview(gaps) } }
-                Button("목록으로") { picking = nil }.keyboardShortcut(.cancelAction)
+                if items.count + gaps.count > 1 { Button(L("모두 되돌리기", "Undo all")) { unreview(items); unreview(gaps) } }
+                Button(L("목록으로", "Back to list")) { picking = nil }.keyboardShortcut(.cancelAction)
             }.padding(Style.inset)
-            Text("같은 브랜치가 다시 실패하거나 새로 병합하면 목록에 다시 나옵니다.")
+            Text(L("같은 브랜치가 다시 실패하거나 새로 병합하면 목록에 다시 나옵니다.", "They come back to the list after a new failure or merge on the same branch."))
                 .font(Style.detail).foregroundColor(Style.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, Style.inset)
             ScrollView {
@@ -542,13 +542,13 @@ struct ListView: View {
                                 VStack(alignment: .leading, spacing: Style.tight) {
                                     Text("\(gap.repo) / \(gap.branch)").fontWeight(.medium)
                                     Text(gap.brief).font(Style.detail).foregroundColor(Style.secondary).lineLimit(2)
-                                    Text("\(gap.environment)에 안 나감, 마지막 배포 \(Format.time(gap.deployedAt))").font(Style.caption).foregroundColor(Style.secondary)
+                                    Text(L("\(gap.environment)에 안 나감, 마지막 배포 \(Format.time(gap.deployedAt))", "Not in \(gap.environment), last deployed \(Format.time(gap.deployedAt))")).font(Style.caption).foregroundColor(Style.secondary)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain).help("GitHub에서 비교 보기")
-                            Button("되돌리기") { unreview([gap]) }
-                                .accessibilityLabel("\(gap.repo), 운영에 안 나간 변경, 확인함 되돌리기")
+                            .buttonStyle(.plain).help(L("GitHub에서 비교 보기", "Compare on GitHub"))
+                            Button(L("되돌리기", "Undo")) { unreview([gap]) }
+                                .accessibilityLabel(L("\(gap.repo), 운영에 안 나간 변경, 확인함 되돌리기", "\(gap.repo), not in production, undo reviewed"))
                         }
                         Divider()
                     }
@@ -564,9 +564,9 @@ struct ListView: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain).help("\(run.title)\nGitHub에서 실행 열기")
-                            Button("되돌리기") { unreview([item]) }
-                                .accessibilityLabel("\(run.repo), \(run.branch), 확인함 되돌리기")
+                            .buttonStyle(.plain).help(run.title + "\n" + L("GitHub에서 실행 열기", "Open run on GitHub"))
+                            Button(L("되돌리기", "Undo")) { unreview([item]) }
+                                .accessibilityLabel(L("\(run.repo), \(run.branch), 확인함 되돌리기", "\(run.repo), \(run.branch), undo reviewed"))
                         }
                         Divider()
                     }
@@ -582,19 +582,19 @@ struct ListView: View {
                 switch update {
                 case .installing(let release):
                     ProgressView().controlSize(.small)
-                    Text("\(release.version)을 받아 검증하는 중입니다")
+                    Text(L("\(release.version)을 받아 검증하는 중입니다", "Downloading and verifying \(release.version)"))
                     Spacer()
                 case .failed(let text, _):
                     Image(systemName: "exclamationmark.triangle").foregroundColor(Style.ink(.waiting, scheme))
                     Text(text).lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Button("릴리스 페이지") { openLink(ReleaseFeed.page) }.fixedSize()
+                    Button(L("릴리스 페이지", "Release page")) { openLink(ReleaseFeed.page) }.fixedSize()
                 case .available(let release):
                     Image(systemName: "arrow.down.circle.fill").foregroundColor(.accentColor)
-                    Text("새 판 \(release.version)이 있습니다")
+                    Text(L("새 판 \(release.version)이 있습니다", "Version \(release.version) is available"))
                     Spacer()
-                    Button("바뀐 것") { openLink(ReleaseFeed.page) }.buttonStyle(.borderless).fixedSize()
-                    Button("업데이트") { installUpdate() }.fixedSize()
+                    Button(L("바뀐 것", "What's new")) { openLink(ReleaseFeed.page) }.buttonStyle(.borderless).fixedSize()
+                    Button(L("업데이트", "Update")) { installUpdate() }.fixedSize()
                 default:
                     EmptyView()
                 }
@@ -606,8 +606,8 @@ struct ListView: View {
     @ViewBuilder private func footer(hasItems: Bool) -> some View {
         if shortcuts && picking == nil && hasItems {
             VStack(alignment: .leading, spacing: Style.tight) {
-                Text("↑↓ 이동    Space 펼치기 또는 접기    Return 열기")
-                Text("⌘F 검색    ⌘K 확인함    ⇧⌘K 안 보기    ⌘Z 되돌리기")
+                Text(L("↑↓ 이동    Space 펼치기 또는 접기    Return 열기", "↑↓ Move    Space Expand or collapse    Return Open"))
+                Text(L("⌘F 검색    ⌘K 확인함    ⇧⌘K 안 보기    ⌘Z 되돌리기", "⌘F Search    ⌘K Reviewed    ⇧⌘K Hide    ⌘Z Undo"))
             }
             .font(Style.detail).frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Style.inset).padding(.top, Style.gap)
@@ -615,22 +615,22 @@ struct ListView: View {
         HStack(spacing: Style.inset) {
             if picking == nil && monitor.prefs.isConfigured && hasItems {
                 Button { shortcuts.toggle() } label: {
-                    Label(shortcuts ? "단축키 접기" : "단축키", systemImage: "keyboard")
+                    Label(shortcuts ? L("단축키 접기", "Hide shortcuts") : L("단축키", "Shortcuts"), systemImage: "keyboard")
                 }.buttonStyle(.plain)
             }
             Spacer()
             let reviewed = monitor.reviewedItems.count + monitor.reviewedGaps.count
             if reviewed > 0 {
-                Button("확인함 \(reviewed)") { picking = picking == .reviewed ? nil : .reviewed }
+                Button(L("확인함 \(reviewed)", "Reviewed \(reviewed)")) { picking = picking == .reviewed ? nil : .reviewed }
                     .buttonStyle(.borderless).fixedSize()
-                    .accessibilityLabel("확인함 \(reviewed)개 관리")
+                    .accessibilityLabel(L("확인함 \(reviewed)개 관리", "Manage \(reviewed) reviewed"))
             }
             if !monitor.prefs.hidden.isEmpty {
-                Button("안 보기 \(monitor.prefs.hidden.count)") { picking = picking == .hidden ? nil : .hidden }
+                Button(L("안 보기 \(monitor.prefs.hidden.count)", "Hidden \(monitor.prefs.hidden.count)")) { picking = picking == .hidden ? nil : .hidden }
                     .buttonStyle(.borderless).fixedSize()
-                    .accessibilityLabel("안 보기 \(monitor.prefs.hidden.count)개 관리")
+                    .accessibilityLabel(L("안 보기 \(monitor.prefs.hidden.count)개 관리", "Manage \(monitor.prefs.hidden.count) hidden"))
             }
-            Button("끝내기") { NSApp.terminate(nil) }.buttonStyle(.plain)
+            Button(L("끝내기", "Quit")) { NSApp.terminate(nil) }.buttonStyle(.plain)
         }
         .font(Style.caption).foregroundColor(Style.secondary)
         .padding(.horizontal, Style.inset).padding(.vertical, Style.gap)
@@ -643,25 +643,25 @@ extension Monitor.Trouble {
     var notice: (text: String, action: Notice.Action?) {
         switch self {
         case .token(.ghMissing):
-            return ("gh를 찾지 못했습니다. 터미널에서 brew install gh로 설치하거나 설정에서 gh의 위치를 정해 주세요.", .settings)
+            return (L("gh를 찾지 못했습니다. 터미널에서 brew install gh로 설치하거나 설정에서 gh의 위치를 정해 주세요.", "Can't find gh. Install it with brew install gh in Terminal, or set its location in Settings."), .settings)
         case .token(.ghLoggedOut):
-            return ("gh에 이 계정이 로그인돼 있지 않습니다. 터미널에서 gh auth login을 실행해 주세요. gh 2.40 이상이 필요합니다.", .settings)
+            return (L("gh에 이 계정이 로그인돼 있지 않습니다. 터미널에서 gh auth login을 실행해 주세요. gh 2.40 이상이 필요합니다.", "This account is not signed in to gh. Run gh auth login in Terminal. gh 2.40 or later is required."), .settings)
         case .token(.keychainEmpty):
-            return ("저장된 토큰이 없습니다. 설정에서 토큰을 붙여 넣어 주세요.", .settings)
+            return (L("저장된 토큰이 없습니다. 설정에서 토큰을 붙여 넣어 주세요.", "No saved token. Paste one in Settings."), .settings)
         case let .token(.keychainFailed(code)):
-            return ("키체인에서 토큰을 읽지 못했습니다(오류 \(code)). 접근을 허용하거나 토큰을 다시 붙여 넣어 주세요.", .settings)
+            return (L("키체인에서 토큰을 읽지 못했습니다(오류 \(code)). 접근을 허용하거나 토큰을 다시 붙여 넣어 주세요.", "Can't read the token from the keychain (error \(code)). Allow access or paste the token again."), .settings)
         case .unauthorized:
-            return ("GitHub이 토큰을 받지 않습니다. 토큰이 만료됐거나 취소됐습니다. gh를 쓰면 gh auth login을, 아니면 새 토큰을 넣어 주세요.", .settings)
+            return (L("GitHub이 토큰을 받지 않습니다. 토큰이 만료됐거나 취소됐습니다. gh를 쓰면 gh auth login을, 아니면 새 토큰을 넣어 주세요.", "GitHub rejected the token. It has expired or was revoked. Run gh auth login if you use gh, or paste a new token."), .settings)
         case let .sso(url):
-            return ("이 조직은 SSO 승인이 필요합니다. 브라우저에서 토큰을 승인한 뒤 다시 확인해 주세요.", url.map { .open($0) } ?? .retry)
+            return (L("이 조직은 SSO 승인이 필요합니다. 브라우저에서 토큰을 승인한 뒤 다시 확인해 주세요.", "This organization requires SSO. Authorize the token in your browser, then check again."), url.map { .open($0) } ?? .retry)
         case .offline:
-            return ("네트워크에 연결하지 못했습니다. 연결되면 바로 다시 확인합니다.", .retry)
+            return (L("네트워크에 연결하지 못했습니다. 연결되면 바로 다시 확인합니다.", "No network connection. Checks resume as soon as you are back online."), .retry)
         case let .limited(until):
-            return ("GitHub 호출 한도에 가까워 \(Format.time(until))까지 확인을 멈췄습니다.", nil)
+            return (L("GitHub 호출 한도에 가까워 \(Format.time(until))까지 확인을 멈췄습니다.", "Close to the GitHub rate limit. Checks are paused until \(Format.time(until))."), nil)
         case let .server(code):
-            return ("GitHub이 오류 \(code)을 보냈습니다. 잠시 뒤에 다시 확인합니다.", .retry)
+            return (L("GitHub이 오류 \(code)을 보냈습니다. 잠시 뒤에 다시 확인합니다.", "GitHub returned error \(code). Trying again shortly."), .retry)
         case .ownerDenied:
-            return ("이 조직의 레포 목록을 볼 수 없습니다. 조직 이름과 토큰의 권한을 확인해 주세요.", .settings)
+            return (L("이 조직의 레포 목록을 볼 수 없습니다. 조직 이름과 토큰의 권한을 확인해 주세요.", "Can't list this organization's repos. Check its name and the token's permissions."), .settings)
         }
     }
 }
@@ -671,9 +671,9 @@ struct Notice: View {
         case settings, retry, open(URL)
         var label: String {
             switch self {
-            case .settings: return "설정"
-            case .retry: return "다시 확인"
-            case .open: return "승인 열기"
+            case .settings: return L("설정", "Settings")
+            case .retry: return L("다시 확인", "Try again")
+            case .open: return L("승인 열기", "Authorize")
             }
         }
     }
@@ -709,16 +709,16 @@ struct PickList: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                TextField("\(title) 찾기", text: $search).textFieldStyle(.roundedBorder)
+                TextField(L("\(title) 찾기", "Find \(title.lowercased())"), text: $search).textFieldStyle(.roundedBorder)
                     .focused($searching).onAppear { searching = true }
-                Button("모두 보기") { picked = [] }.disabled(picked.isEmpty)
-                Button("완료", action: done).keyboardShortcut(.defaultAction)
+                Button(L("모두 보기", "Show all")) { picked = [] }.disabled(picked.isEmpty)
+                Button(L("완료", "Done"), action: done).keyboardShortcut(.defaultAction)
             }
             .padding(12)
             let matches = names.filter { search.isEmpty || $0.localizedCaseInsensitiveContains(search) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    if matches.isEmpty { Text("조건에 맞는 항목이 없습니다").foregroundColor(Style.secondary).padding() }
+                    if matches.isEmpty { Text(L("조건에 맞는 항목이 없습니다", "No matches")).foregroundColor(Style.secondary).padding() }
                     ForEach(matches, id: \.self) { name in
                         Toggle(name, isOn: Binding(get: { picked.contains(name) },
                                                    set: { if $0 { picked.insert(name) } else { picked.remove(name) } }))
@@ -729,7 +729,7 @@ struct PickList: View {
                 .padding(.horizontal, 12).padding(.bottom, 12)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Text("검색 결과 \(matches.count)개, " + (picked.isEmpty ? "모두 봅니다" : "\(picked.count)개만 봅니다"))
+            Text(L("검색 결과 \(matches.count)개, ", "\(matches.count) found, ") + (picked.isEmpty ? L("모두 봅니다", "showing all") : L("\(picked.count)개만 봅니다", "showing only \(picked.count)")))
                 .font(Style.caption).foregroundColor(Style.secondary).padding(6)
         }
     }
