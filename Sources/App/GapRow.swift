@@ -110,8 +110,12 @@ struct GapRow: View {
             }
             Divider()
             if let skipped {
-                Text("\(Format.time(skipped.startedAt)) 실행에서 빌드는 성공했고, 운영 배포는 건너뛰었습니다.")
-                    .fixedSize(horizontal: false, vertical: true)
+                Button { skipped.url.map(openLink) } label: {
+                    (Text("\(Format.time(skipped.startedAt)) 실행").foregroundColor(.accentColor)
+                        + Text("에서 빌드는 성공했고, 운영 배포는 건너뛰었습니다."))
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(skipped.url == nil).help("배포를 건너뛴 실행을 GitHub에서 열기")
             }
             VStack(alignment: .leading, spacing: 2) {
                 if gap.diverged {
@@ -122,7 +126,6 @@ struct GapRow: View {
             }
             .font(Style.caption).foregroundColor(Style.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Style.gap) {
-                if let url = skipped?.url { Button("실행 보기") { openLink(url) }.help("배포를 건너뛴 실행을 GitHub에서 열기") }
                 if let url = gap.url { Button("GitHub에서 비교 보기") { openLink(url) } }
                 Button(gap.reviewed ? "확인함 되돌리기" : "이 상태 확인함", action: review)
                     .help("새로 병합하면 다시 보입니다 (⌘K)")

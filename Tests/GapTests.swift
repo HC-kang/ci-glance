@@ -50,6 +50,18 @@ func gapTests() {
     equal("파일이 300개면 나머지를 모르는 것으로 본다", [decode(files(299))?.paths?.count, decode(files(300))?.paths?.count], [299, nil])
     equal("옮긴 파일은 옛 경로도 본다", decode(#"{"filename":"docs/a.md","previous_filename":"src/a.ts"}"#)?.paths, ["docs/a.md", "src/a.ts"])
 
+    // 쓰지 않는 환경
+    func judged(days: Double, ahead: Int) -> Bool {
+        var track = ReleaseState.Track()
+        track.deployed = deployed
+        track.comparison = Comparison(status: "ahead", ahead: ahead, commits: [commit("z", ["p0"], "작업", at: deployed.createdAt + days * 86_400)])
+        return track.isJudged
+    }
+    equal("오래전에 버린 환경만 판정에서 뺀다", [judged(days: 91, ahead: 251), judged(days: 89, ahead: 251), judged(days: 400, ahead: 1)], [false, true, true])
+    let names = Prefs.list(Prefs().releaseEnvironments)
+    equal("기본 운영 환경 이름", ["prod", "prod-eu", "Production", "Production – docs", "production-toss", "preprod", "product-docs", "Preview"].map { Glob.matches($0, names) },
+          [true, true, true, true, true, false, false, false])
+
     var memory = OverdueMemory()
     equal("처음 본 때 이미 늦은 것은 알리지 않고, 넘긴 순간에 한 번 알린다", [
         memory.observe(repo: "a", overdue: ["a/prod"]), memory.observe(repo: "b", overdue: []),

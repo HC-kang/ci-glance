@@ -14,6 +14,14 @@ struct ReleaseState {
         var compareTag: String?
         /// 비교했을 때 레포의 `pushed_at`. 그대로면 브랜치도 그대로다.
         var comparedPush: Date?
+
+        /// 배포 도구를 바꾸면 옛 환경이 GitHub에 그대로 남는다. 마지막 배포 뒤 90일이 넘게 커밋이 쌓였고
+        /// GitHub이 한 번에 주는 수(250개)도 넘었으면 더는 쓰지 않는 환경으로 본다.
+        var isAbandoned: Bool {
+            guard let deployed, let comparison, let last = comparison.commits.last else { return false }
+            return comparison.ahead > comparison.commits.count && last.date.timeIntervalSince(deployed.createdAt) > 90 * 86_400
+        }
+        var isJudged: Bool { comparison != nil && !isAbandoned }
     }
 
     struct Rule {
@@ -33,7 +41,7 @@ struct ReleaseState {
     var checkedPush: Date?
 
     /// 운영 배포를 판정했는가.
-    var isJudged: Bool { failures == 0 && tracks.values.contains { $0.comparison != nil } }
+    var isJudged: Bool { failures == 0 && tracks.values.contains(where: \.isJudged) }
 
     func refreshed(_ client: GitHubClient, owner: String, repo: Repo, rule: Rule, now: Date) async throws -> ReleaseState {
         var next = self
@@ -87,7 +95,7 @@ struct ReleaseState {
 
     func gaps(repo: String, environments names: [String], ignore: [String]) -> [Gap] {
         tracks.compactMap { name, track in
-            guard Glob.matches(name, names), let deployed = track.deployed, let comparison = track.comparison else { return nil }
+            guard Glob.matches(name, names), track.isJudged, let deployed = track.deployed, let comparison = track.comparison else { return nil }
             return Gap(repo: repo, environment: name, branch: track.branch, deployment: deployed, comparison: comparison, ignore: ignore)
         }
     }

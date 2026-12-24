@@ -169,7 +169,7 @@ final class Monitor: ObservableObject {
             let name = state.repo.name
             guard let release = releases[name] else { continue }
             gaps += release.gaps(repo: name, environments: names, ignore: ignore)
-            if release.isJudged { for track in release.tracks.values where track.comparison != nil { covered.insert("\(name)/\(track.branch)") } }
+            if release.isJudged { for track in release.tracks.values where track.isJudged { covered.insert("\(name)/\(track.branch)") } }
         }
         for index in gaps.indices { gaps[index].reviewed = prefs.reviews[gaps[index].reviewKey] != nil }
         // 오래 기다린 것부터. 셀 수 없는 것은 끝에 둔다.
