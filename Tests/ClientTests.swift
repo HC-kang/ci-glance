@@ -51,10 +51,10 @@ final class FakeGitHub: URLProtocol {
 }
 
 func runJSON(_ number: Int, _ conclusion: String?, repo: String = "orchard-api", branch: String = "develop", at date: Date = Date(),
-             attempt: Int = 1, event: String = "push", head: String? = nil) -> String {
+             attempt: Int = 1, event: String = "push", head: String? = nil, sha: String = "f0") -> String {
     let time = ISO8601DateFormatter().string(from: date)
     return """
-    {"id":\(number),"run_attempt":\(attempt),"run_number":\(number),"workflow_id":7,"name":"배포","display_title":"제목","head_branch":"\(branch)",
+    {"id":\(number),"run_attempt":\(attempt),"run_number":\(number),"workflow_id":7,"name":"배포","display_title":"제목","head_branch":"\(branch)","head_sha":"\(sha)",
      "event":"\(event)","status":"\(conclusion == nil ? "in_progress" : "completed")","conclusion":\(conclusion.map { "\"\($0)\"" } ?? "null"),
      "created_at":"\(time)","run_started_at":"\(time)","updated_at":"\(time)","actor":{"login":"dana"},"triggering_actor":null,
      "html_url":"https://github.com/maple-works/\(repo)/actions/runs/\(number)",

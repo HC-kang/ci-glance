@@ -20,6 +20,8 @@ struct Run: Equatable, Identifiable {
     var url: URL?
     /// 이 시도를 시작한 사람의 프로필 사진. avatars.githubusercontent.com의 https 주소만 둔다.
     var avatar: URL?
+    /// 이 실행이 돈 커밋.
+    var sha: String?
 
     /// 이 시도를 시작한 사람. 다시 돌린 실행은 처음 실행한 사람과 다를 수 있다.
     var starter: String? { triggeredBy ?? actor }
@@ -100,7 +102,7 @@ extension Run: Decodable {
     private enum Key: String, CodingKey {
         case id, name, event, status, conclusion, actor, repository
         case runAttempt = "run_attempt", runNumber = "run_number", workflowId = "workflow_id"
-        case displayTitle = "display_title", headBranch = "head_branch", htmlUrl = "html_url"
+        case displayTitle = "display_title", headBranch = "head_branch", headSha = "head_sha", htmlUrl = "html_url"
         case createdAt = "created_at", runStartedAt = "run_started_at", updatedAt = "updated_at"
         case triggeringActor = "triggering_actor", headRepository = "head_repository"
     }
@@ -128,6 +130,7 @@ extension Run: Decodable {
         let trigger = try c.decodeIfPresent(Account.self, forKey: .triggeringActor)
         actor = actorAccount?.login
         triggeredBy = trigger?.login
+        sha = try c.decodeIfPresent(String.self, forKey: .headSha)
         avatar = (trigger ?? actorAccount)?.avatar.flatMap(AvatarFeed.url)
         url = try c.decodeIfPresent(String.self, forKey: .htmlUrl).flatMap(GitHubLink.url)
         let base = try c.decode(RepoRef.self, forKey: .repository)

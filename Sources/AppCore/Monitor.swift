@@ -191,6 +191,19 @@ final class Monitor: ObservableObject {
             && (!prefs.mineOnly || gap.people.contains(login.lowercased()))
     }
 
+    /// 브랜치의 끝에서 성공했지만 배포 잡을 모두 건너뛴 실행. 초록색이라 운영에 나간 것으로 잘못 읽기 쉽다.
+    func skippedRun(_ gap: Gap) -> Run? {
+        headItems(gap).first { [.deployPending, .undeployed].contains($0.state) }?.run
+    }
+
+    /// 목록의 기간과 필터에 걸리지 않게 레포의 실행에서 바로 찾는다. 같은 커밋을 다시 배포했으면 그 실행만 남는다.
+    private func headItems(_ gap: Gap) -> [Status.Item] {
+        let runs = (watched[gap.repo]?.runs ?? []).filter { $0.branch == gap.branch && !$0.isPullRequest }
+        var jobs: [Int: [Job]] = [:]
+        for run in runs { jobs[run.id] = deployJobs[RunKey(run)] }
+        return Status.items(runs, jobs: jobs, rule: prefs.deployRule).filter { $0.isCurrent && $0.run.sha == gap.head }
+    }
+
     func isOverdue(_ gap: Gap) -> Bool { gap.isOverdue(days: prefs.releaseDays, now: now()) }
     var overdueCount: Int { gaps.filter { !$0.reviewed && isOverdue($0) }.count }
     /// 배포해야 하지만 아직 정한 날이 지나지 않은 레포의 수.
@@ -584,7 +597,10 @@ final class Monitor: ObservableObject {
         // 한 순환에 30개만 읽어 실행 확인과 알림이 밀리지 않게 한다. 남은 것은 다음 순환에 읽는다.
         let history = try await slowdown(client) <= 2 && isListVisible
         let shown = history ? Set(shownItems.map(\.id)) : []
-        let wanted = items.filter { item in
+        // 펼친 레포 묶음은 목록의 기간 밖에 있는 실행도 이유로 보인다.
+        let listed = items, known = Set(listed.map(\.id))
+        let opened = expandedGaps.isEmpty ? [] : gaps.filter { expandedGaps.contains($0.id) }.flatMap(headItems).filter { !known.contains($0.id) }
+        let wanted = (listed + opened).filter { item in
             item.deployUnknown && (item.isCurrent || shown.contains(item.id))
                 && (deployFailures[RunKey(item.run)].map { now().timeIntervalSince($0) > 300 } ?? true)
         }

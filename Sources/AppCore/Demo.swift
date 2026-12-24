@@ -41,13 +41,13 @@ struct Demo {
                        startedAt: now - 600, completedAt: conclusion == nil ? nil : now - 600 + seconds, steps: steps)
         }
         func add(_ repo: String, _ branch: String, _ workflow: String, _ title: String, _ status: String, _ conclusion: String?,
-                 ago minutes: Double, took seconds: Double = 0, by actor: String = "demo-user", event: String = "push", jobs list: [Job] = []) {
+                 ago minutes: Double, took seconds: Double = 0, by actor: String = "demo-user", event: String = "push", sha: String? = nil, jobs list: [Job] = []) {
             id += 1
             let start = now - minutes * 60
             let run = Run(id: id, attempt: 1, number: id, workflowID: abs((repo + workflow).hashValue), workflow: workflow,
                           title: title, repo: repo, branch: branch, event: event, status: status, conclusion: conclusion,
                           startedAt: start, updatedAt: conclusion == nil ? now : start + seconds, actor: actor,
-                          triggeredBy: actor, url: URL(string: "https://github.com/demo-space/\(repo)/actions/runs/\(id)"))
+                          triggeredBy: actor, url: URL(string: "https://github.com/demo-space/\(repo)/actions/runs/\(id)"), sha: sha)
             let repoState = Repo(name: repo, pushedAt: start)
             watched[repo, default: .init(repo: repoState, checkedAt: now)].runs.append(run)
             jobs[id] = list.isEmpty ? [job("build", conclusion, seconds)] : list
@@ -61,7 +61,7 @@ struct Demo {
             add("tide-web", "develop", "배포", "머리말 높이를 고친다", "completed", "success", ago: 18, took: 251, by: "demo-ci",
                 jobs: [job("build", "success", 240), job("deploy", "skipped", 0)])
         }
-        add("orchard-api", "main", "배포", "쿠폰 기능을 합친다", "completed", "success", ago: 42, took: 305,
+        add("orchard-api", "main", "배포", "쿠폰 기능을 합친다", "completed", "success", ago: 42, took: 305, sha: "244f00ba4",
             jobs: [job("build", "success", 300), job("deploy", "skipped", 0)])
         add("tide-web", "main", "배포", "첫 화면 글을 바꾼다", "completed", "success", ago: 65, took: 288, by: "demo-ci",
             event: "workflow_dispatch", jobs: [job("build", "success", 201), job("deploy", "success", 80)])
@@ -120,7 +120,7 @@ struct Demo {
             release("harbor-docs", deployed: 68, [(16, "검색 색인을 다시 만든다", "demo-ci", 62), (18, "오래된 주소를 새 주소로 넘긴다", "demo-user", 39)],
                     commits: 9, paths: ["src/search.ts", "src/routes.ts"])
             release("lantern-app", deployed: 41, [(26, "지도 연결이 끊기면 다시 잇는다", "demo-user", 26)], commits: 4, paths: ["src/map.ts"])
-            release("orchard-api", deployed: 1.5, [(238, "가입 현황을 돌려주는 API", "demo-user", 0.7), (244, "쿠폰 기능을 합친다", "demo-ci", 0.4)],
+            release("orchard-api", deployed: 1.5, [(238, "가입 현황을 돌려주는 API", "demo-user", 1.1), (244, "쿠폰 기능을 합친다", "demo-ci", 0.7)],
                     commits: 25, paths: (0..<53).map { "src/file-\($0).ts" })
             release("tide-web", deployed: 22, [(59, "회원 화면에 고치는 곳을 표시한다", "demo-bot", 0.35)], commits: 10, paths: ["src/member.vue"])
             for repo in ["cedar-worker", "maple-admin", "pebble-batch", "willow-queue"] {

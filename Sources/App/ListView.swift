@@ -332,7 +332,9 @@ struct ListView: View {
                                         .accessibilityLabel("\(title) \(count)개")
                                         .accessibilityValue(open ? "펼쳐짐" : "접힘")
                                     case let .gap(gap):
-                                        GapRow(gap: gap, overdue: !gap.reviewed && monitor.isOverdue(gap), isOpen: monitor.expandedGaps.contains(gap.id),
+                                        GapRow(gap: gap, overdue: !gap.reviewed && monitor.isOverdue(gap),
+                                               skipped: monitor.expandedGaps.contains(gap.id) ? monitor.skippedRun(gap) : nil,
+                                               isOpen: monitor.expandedGaps.contains(gap.id),
                                                selected: selection == row.id, openLink: openLink,
                                                toggle: { selection = row.id; toggle(gap) }, review: { review(gap) })
                                     case let .run(item):

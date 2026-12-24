@@ -4,6 +4,8 @@ import SwiftUI
 struct GapRow: View {
     let gap: Gap
     let overdue: Bool
+    /// 성공했지만 배포 잡을 건너뛴 실행.
+    let skipped: Run?
     let isOpen: Bool
     let selected: Bool
     var openLink: (URL) -> Void
@@ -107,6 +109,10 @@ struct GapRow: View {
                 Text("그 밖에 \(gap.landings.count - Self.limit)건이 더 있습니다. 비교 화면에서 모두 볼 수 있습니다.").foregroundColor(Style.secondary)
             }
             Divider()
+            if let skipped {
+                Text("\(Format.time(skipped.startedAt)) 실행에서 빌드는 성공했고, 운영 배포는 건너뛰었습니다.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 if gap.diverged {
                     Text("운영에 나간 커밋이 \(gap.branch)에 없어 기다린 시간을 셀 수 없습니다.")
@@ -116,6 +122,7 @@ struct GapRow: View {
             }
             .font(Style.caption).foregroundColor(Style.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Style.gap) {
+                if let url = skipped?.url { Button("실행 보기") { openLink(url) }.help("배포를 건너뛴 실행을 GitHub에서 열기") }
                 if let url = gap.url { Button("GitHub에서 비교 보기") { openLink(url) } }
                 Button(gap.reviewed ? "확인함 되돌리기" : "이 상태 확인함", action: review)
                     .help("새로 병합하면 다시 보입니다 (⌘K)")
