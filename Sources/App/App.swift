@@ -314,6 +314,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard let text = response.notification.request.content.userInfo["url"] as? String, let url = GitHubLink.url(text) else { return }
-        await MainActor.run { _ = NSWorkspace.shared.open(url) }
+        await openAfterActivation(url)
+    }
+
+    /// 알림을 누르면 macOS가 이 앱을 앞으로 가져온다. 그와 동시에 브라우저를 열면 창이 없는 이 앱이 다시 앞자리를 가져가,
+    /// 링크가 열렸는데도 아무 일도 없는 것처럼 보인다. 그래서 잠깐 기다렸다가 열고, 그래도 이 앱이 앞에 있으면 브라우저를 다시 부른다.
+    private func openAfterActivation(_ url: URL) async {
+        try? await Task.sleep(for: .milliseconds(300))
+        let browser = try? await NSWorkspace.shared.open(url, configuration: NSWorkspace.OpenConfiguration())
+        try? await Task.sleep(for: .milliseconds(500))
+        if NSApp.isActive { browser?.activate() }
     }
 }
