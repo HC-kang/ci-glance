@@ -51,11 +51,11 @@ final class FakeGitHub: URLProtocol {
 }
 
 func runJSON(_ number: Int, _ conclusion: String?, repo: String = "orchard-api", branch: String = "develop", at date: Date = Date(),
-             attempt: Int = 1, event: String = "push", head: String? = nil) -> String {
+             attempt: Int = 1, event: String = "push", head: String? = nil, sha: String = "f0", workflow: Int = 7, status: String? = nil) -> String {
     let time = ISO8601DateFormatter().string(from: date)
     return """
-    {"id":\(number),"run_attempt":\(attempt),"run_number":\(number),"workflow_id":7,"name":"배포","display_title":"제목","head_branch":"\(branch)",
-     "event":"\(event)","status":"\(conclusion == nil ? "in_progress" : "completed")","conclusion":\(conclusion.map { "\"\($0)\"" } ?? "null"),
+    {"id":\(number),"run_attempt":\(attempt),"run_number":\(number),"workflow_id":\(workflow),"name":"배포","display_title":"제목","head_branch":"\(branch)","head_sha":"\(sha)",
+     "event":"\(event)","status":"\(status ?? (conclusion == nil ? "in_progress" : "completed"))","conclusion":\(conclusion.map { "\"\($0)\"" } ?? "null"),
      "created_at":"\(time)","run_started_at":"\(time)","updated_at":"\(time)","actor":{"login":"dana"},"triggering_actor":null,
      "html_url":"https://github.com/maple-works/\(repo)/actions/runs/\(number)",
      "repository":{"name":"\(repo)","full_name":"maple-works/\(repo)"},"head_repository":{"name":"\(repo)","full_name":"\(head ?? "maple-works/\(repo)")"}}
@@ -91,9 +91,10 @@ func clientTests() async {
     _ = try? await client.log(owner: "maple-works", repo: "orchard-api", job: job, step: nil)
     _ = try? await client.environments(owner: "maple-works", repo: "orchard-api", etag: nil)
     _ = try? await client.deployments(owner: "maple-works", repo: "orchard-api", environment: "prod", etag: nil)
-    _ = try? await client.deploymentState(owner: "maple-works", repo: "orchard-api", id: 1)
+    _ = try? await client.deploymentStatus(owner: "maple-works", repo: "orchard-api", id: 1)
+    _ = try? await client.job(owner: "maple-works", repo: "orchard-api", id: 1)
     _ = try? await client.compare(owner: "maple-works", repo: "orchard-api", base: "a1", head: "main", etag: nil)
-    equal("앱이 쓰는 API를 모두 불렀다", FakeGitHub.seen.count, 11)
+    equal("앱이 쓰는 API를 모두 불렀다", FakeGitHub.seen.count, 12)
     check("모든 요청이 본문 없는 GET이고 api.github.com으로만 간다", FakeGitHub.seen.allSatisfy {
         $0.httpMethod == "GET" && $0.httpBody == nil && $0.httpBodyStream == nil && $0.url?.host == "api.github.com" && $0.url?.scheme == "https"
     })
@@ -126,7 +127,7 @@ func clientTests() async {
     do { unchanged = try await client.runs(owner: "maple-works", repo: "orchard-api", etag: "W/\"a\"") == nil } catch {}
     check("304는 바뀐 것이 없다는 뜻이다", unchanged)
     let after = await client.usage(now: Date())
-    equal("304는 한도를 쓴 수에 넣지 않는다", [after.sent, after.counted], [12, 11])
+    equal("304는 한도를 쓴 수에 넣지 않는다", [after.sent, after.counted], [13, 12])
 
     FakeGitHub.reset { request in
         request.url!.host == "api.github.com" ? .init(status: 302, headers: ["Location": "https://logs.example.net/1"]) : .init(body: "끝")

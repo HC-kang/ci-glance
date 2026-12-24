@@ -62,33 +62,39 @@ extension Job {
         if RunState.failures.contains(conclusion ?? "") { return .failed }
         return conclusion == "success" ? .success : conclusion == "cancelled" ? .cancelled : .skipped
     }
-    var label: String { conclusion == "skipped" ? "건너뜀" : state.label }
+    var label: String { conclusion == "skipped" ? L("건너뜀", "Skipped") : state.label }
+}
+
+enum Wording {
+    static func review(_ reviewed: Bool) -> String {
+        reviewed ? L("확인함 되돌리기", "Undo reviewed") : L("확인함으로 표시", "Mark as reviewed")
+    }
 }
 
 enum Format {
     static func duration(_ seconds: TimeInterval) -> String {
         let total = Int(seconds.rounded())
-        if total >= 3600 { return "\(total / 3600)시간 \(total % 3600 / 60)분" }
-        if total >= 60 { return "\(total / 60)분 \(total % 60)초" }
-        return "\(total)초"
+        if total >= 3600 { return L("\(total / 3600)시간 \(total % 3600 / 60)분", "\(total / 3600)h \(total % 3600 / 60)m") }
+        if total >= 60 { return L("\(total / 60)분 \(total % 60)초", "\(total / 60)m \(total % 60)s") }
+        return L("\(total)초", "\(total)s")
     }
 
     static func ago(_ seconds: TimeInterval) -> String {
         switch Int(seconds) {
-        case ..<60: return "방금"
-        case ..<3600: return "\(Int(seconds) / 60)분 전"
-        case ..<86_400: return "\(Int(seconds) / 3600)시간 전"
-        default: return "\(Int(seconds) / 86_400)일 전"
+        case ..<60: return L("방금", "just now")
+        case ..<3600: return L("\(Int(seconds) / 60)분 전", "\(Int(seconds) / 60)m ago")
+        case ..<86_400: return L("\(Int(seconds) / 3600)시간 전", "\(Int(seconds) / 3600)h ago")
+        default: return L("\(Int(seconds) / 86_400)일 전", "\(Int(seconds) / 86_400)d ago")
         }
     }
 
     private static func formatter(_ format: String) -> DateFormatter {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "ko_KR")
+        f.locale = Locale(identifier: L("ko_KR", "en_US"))
         f.dateFormat = format
         return f
     }
-    private static let clock = formatter("HH:mm"), day = formatter("M월 d일 HH:mm")
+    private static let clock = formatter("HH:mm"), day = formatter(L("M월 d일 HH:mm", "MMM d, HH:mm"))
 
     static func time(_ date: Date) -> String {
         Calendar.current.isDateInToday(date) ? clock.string(from: date) : day.string(from: date)

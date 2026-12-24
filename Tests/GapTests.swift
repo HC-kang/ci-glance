@@ -50,6 +50,18 @@ func gapTests() {
     equal("파일이 300개면 나머지를 모르는 것으로 본다", [decode(files(299))?.paths?.count, decode(files(300))?.paths?.count], [299, nil])
     equal("옮긴 파일은 옛 경로도 본다", decode(#"{"filename":"docs/a.md","previous_filename":"src/a.ts"}"#)?.paths, ["docs/a.md", "src/a.ts"])
 
+    // 쓰지 않는 환경
+    func judged(days: Double, ahead: Int) -> Bool {
+        var track = ReleaseState.Track()
+        track.deployed = deployed
+        track.comparison = Comparison(status: "ahead", ahead: ahead, commits: [commit("z", ["p0"], "작업", at: deployed.createdAt + days * 86_400)])
+        return track.isJudged
+    }
+    equal("오래전에 버린 환경만 판정에서 뺀다", [judged(days: 91, ahead: 251), judged(days: 89, ahead: 251), judged(days: 400, ahead: 1)], [false, true, true])
+    let names = Prefs.list(Prefs().releaseEnvironments)
+    equal("기본 운영 환경 이름", ["prod", "prod-eu", "Production", "Production – docs", "production-toss", "preprod", "product-docs", "Preview"].map { Glob.matches($0, names) },
+          [true, true, true, true, true, false, false, false])
+
     var memory = OverdueMemory()
     equal("처음 본 때 이미 늦은 것은 알리지 않고, 넘긴 순간에 한 번 알린다", [
         memory.observe(repo: "a", overdue: ["a/prod"]), memory.observe(repo: "b", overdue: []),
@@ -95,7 +107,10 @@ func releaseTests() async {
     var history: [(id: Int, sha: String, ref: String, state: String)] = [(2, "p2", "main", "waiting"), (1, "p1", "main", "success")]
     /// main에서 p1 뒤에 들어온 커밋.
     var landed: [(sha: String, number: Int, at: Date)] = []
+    /// 새것부터: 번호, 커밋, 이벤트, 배포 잡의 결과.
+    var runs: [(id: Int, sha: String, event: String, deploy: String)] = []
     func serve() {
+        let runs = runs, ranAt = clock - 5 * 86_400
         let pushed = pushed, environments = environments, broken = broken, files = files, history = history, landed = landed
         FakeGitHub.reset { request in
             let path = request.url!.path
@@ -128,7 +143,12 @@ func releaseTests() async {
                 }
                 return tagged(#"{"status":"\#(rest.isEmpty ? "identical" : "ahead")","ahead_by":\#(rest.count),"html_url":"https://github.com/maple-works/orchard-api/compare/x","commits":[\#(commits.joined(separator: ","))],"files":[{"filename":"\#(files)"}]}"#)
             }
-            return .init(body: #"{"workflow_runs":[]}"#)
+            if path.hasSuffix("/jobs") {
+                let id = Int(path.split(separator: "/").dropLast().last!)
+                return .init(body: #"{"total_count":2,"jobs":[{"id":1,"name":"build","status":"completed","conclusion":"success"},{"id":2,"name":"deploy","status":"completed","conclusion":"\#(runs.first { $0.id == id }!.deploy)"}]}"#)
+            }
+            let list = runs.map { runJSON($0.id, "success", branch: "main", at: ranAt, event: $0.event, sha: $0.sha) }
+            return .init(body: "{\"workflow_runs\":[\(list.joined(separator: ","))]}")
         }
     }
     let monitor = Monitor(defaults: defaults, now: { clock }, token: { _ in "secret-token" }, makeClient: FakeGitHub.client)
@@ -204,6 +224,23 @@ func releaseTests() async {
     monitor.prefs.releaseIgnore = ""
     await cycle(after: 5)
     equal("설정을 바꿔서 늦은 것이 되면 알리지 않는다", [monitor.overdueCount, notices.count], [1, 0])
+    // 배포를 건너뛴 실행. 목록의 기간(3일)보다 오래된 실행이다.
+    runs = [(11, "c4", "push", "skipped"), (10, "c3", "push", "skipped")]
+    await cycle(after: 1900)
+    equal("접혀 있으면 기간 밖의 실행의 잡을 읽지 않는다", [FakeGitHub.count("/jobs"), monitor.items.count], [0, 0])
+    monitor.expandedGaps = ["orchard-api/prod"]
+    await cycle(after: 5)
+    equal("펼치면 브랜치 끝의 배포를 건너뛴 실행을 찾는다", [monitor.reason(monitor.gaps[0])?.id, FakeGitHub.count("/jobs")], [11, 1])
+    await cycle(after: 5)
+    equal("읽은 잡은 다시 읽지 않는다", FakeGitHub.count("/jobs"), 0)
+    runs.insert((12, "c4", "workflow_dispatch", "success"), at: 0)
+    await cycle(after: 1900)
+    equal("같은 커밋을 다시 돌려 배포 잡이 돌았으면 건너뛰었다고 하지 않는다", monitor.reason(monitor.gaps[0])?.id, nil)
+    runs = [(11, "c4", "pull_request", "skipped"), (10, "c3", "push", "skipped")]
+    await cycle(after: 1900)
+    equal("PR 실행과 앞 커밋의 실행은 이유로 쓰지 않는다", monitor.reason(monitor.gaps[0])?.id, nil)
+    monitor.expandedGaps = []
+    runs = []
     monitor.prefs.watchReleases = false
     await cycle(after: 4000)
     equal("끄면 요청하지 않고 보이지도 않는다", [FakeGitHub.count("/deployments") + FakeGitHub.count("/environments"), monitor.gaps.count], [0, 0])

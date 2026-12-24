@@ -72,16 +72,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         let menu = NSMenu()
         let app = NSMenu()
         menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = app
-        app.addItem(withTitle: "설정…", action: #selector(openSettings), keyEquivalent: ",").target = self
-        app.addItem(withTitle: "CI Glance 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let file = NSMenu(title: "파일")
+        app.addItem(withTitle: L("설정…", "Settings…"), action: #selector(openSettings), keyEquivalent: ",").target = self
+        app.addItem(withTitle: L("CI Glance 종료", "Quit CI Glance"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let file = NSMenu(title: L("파일", "File"))
         menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = file
-        file.addItem(withTitle: "창 닫기", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        let edit = NSMenu(title: "편집")
+        file.addItem(withTitle: L("창 닫기", "Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let edit = NSMenu(title: L("편집", "Edit"))
         menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = edit
-        for (name, action, key) in [("실행 취소", "undo:", "z"), ("다시 실행", "redo:", "Z"),
-                                    ("오려두기", "cut:", "x"), ("복사", "copy:", "c"),
-                                    ("붙여넣기", "paste:", "v"), ("모두 선택", "selectAll:", "a")] {
+        for (name, action, key) in [(L("실행 취소", "Undo"), "undo:", "z"), (L("다시 실행", "Redo"), "redo:", "Z"),
+                                    (L("오려두기", "Cut"), "cut:", "x"), (L("복사", "Copy"), "copy:", "c"),
+                                    (L("붙여넣기", "Paste"), "paste:", "v"), (L("모두 선택", "Select All"), "selectAll:", "a")] {
             edit.addItem(withTitle: name, action: Selector(action), keyEquivalent: key)
         }
         NSApp.mainMenu = menu
@@ -122,7 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
                 if let error {
                     NSLog("새 판을 켜지 못했습니다: %@", "\(error)")
                     self.relaunching = false
-                    self.monitor.update = .failed("새 판을 설치했지만 다시 켜지 못했습니다. 앱을 끝내고 다시 열어 주세요.", nil)
+                    self.monitor.update = .failed(L("새 판을 설치했지만 다시 켜지 못했습니다. 앱을 끝내고 다시 열어 주세요.", "The new version is installed but did not start. Quit the app and open it again."), nil)
                     return
                 }
                 NSApp.terminate(nil)
@@ -147,8 +147,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func drawIcon() {
         let glance = monitor.glance
         // 새 병합은 그림을 바꾸지 않고 툴팁에만 쓴다.
-        let fresh = monitor.freshCount
-        let tip = glance.text + (fresh > 0 ? ", 운영에 안 나간 새 병합 \(fresh)" : "")
+        let fresh = monitor.mergedCount
+        let tip = glance.text + (fresh > 0 ? ", " + L("운영에 안 나간 새 병합 \(fresh)", "New merges not in production \(fresh)") : "")
         guard glance != shown || tip != shownTip, let button = item.button else { return }
         if glance != shown { button.image = GlanceImage.draw(glance) }
         shown = glance
@@ -206,7 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     @objc func openSettings() {
         popover.performClose(nil)
-        let window = settings ?? makeWindow("CI Glance 설정", settingsView)
+        let window = settings ?? makeWindow(L("CI Glance 설정", "CI Glance Settings"), settingsView)
         settings = window
         window.center()
         if demo != nil && hasListPreview {
@@ -233,9 +233,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         hasListPreview = names.contains("list")
         if names.contains("popover-check") { checkPopoverPosition() }
         if names.contains("update-check") { checkUpdateInstall() }
-        if hasListPreview { previews.append(makeWindow("CI Glance 목록", list)) }
+        if hasListPreview { previews.append(makeWindow(L("CI Glance 목록", "CI Glance List"), list)) }
         if names.contains("settings") {
-            previews.append(makeWindow("CI Glance 설정", settingsView))
+            previews.append(makeWindow(L("CI Glance 설정", "CI Glance Settings"), settingsView))
         }
         monitor.isListVisible = hasListPreview
         previews.forEach { $0.orderBack(nil) }
@@ -294,9 +294,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private func send(_ gaps: [Gap]) {
         for gap in gaps {
             let content = UNMutableNotificationContent()
-            content.title = "운영에 안 나간 변경: \(gap.repo)"
-            content.body = [gap.landings.last.map { "\($0.label) \($0.title)" },
-                            "병합한 지 \(monitor.prefs.releaseDays)일이 지났지만 \(gap.environment)에 배포되지 않았습니다."]
+            content.title = L("운영에 안 나간 변경: \(gap.repo)", "Not in production: \(gap.repo)")
+            content.body = [gap.partial == nil ? gap.landings.last.map { "\($0.label) \($0.title)" } : gap.brief,
+                            gap.partial == nil
+                                ? L("병합한 지 \(monitor.prefs.releaseDays)일이 지났지만 \(gap.environment)에 배포되지 않았습니다.",
+                                    "Merged " + plural(monitor.prefs.releaseDays, "day") + " ago but not deployed to \(gap.environment).")
+                                : L("일부만 배포한 지 \(monitor.prefs.releaseDays)일이 지났습니다.",
+                                    "Only partly deployed for " + plural(monitor.prefs.releaseDays, "day") + ".")]
                 .compactMap { $0 }.joined(separator: "\n")
             if let url = gap.url { content.userInfo = ["url": url.absoluteString] }
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: gap.reviewKey, content: content, trigger: nil))

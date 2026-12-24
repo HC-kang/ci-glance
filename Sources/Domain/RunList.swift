@@ -15,12 +15,8 @@ extension Run {
 /// 화면에서만 묶는다. 상태 판정과 지난 실행의 잡을 읽는 범위는 그대로 둔다.
 struct RunList {
     static let historyLimit = 100
-    enum Group: String, Hashable {
-        case more = "더 보기"
-        case active = "도는 중과 차례 대기"
-        case pending = "배포 대기"
-        case moreGaps = "운영에 안 나간 변경 더 보기"
-        case ignored = "배포와 상관없는 경로만 바뀐 레포"
+    enum Group: Hashable {
+        case more, active, pending, moreGaps, ignored
     }
     enum Key: Hashable { case group(Group), run(Int), gap(String) }
     enum Row: Identifiable {
@@ -40,9 +36,15 @@ struct RunList {
     private(set) var moreStates: [RunState] = []
 
     func title(_ group: Group, open: Bool) -> String {
-        if group == .moreGaps, open { return "운영에 안 나간 변경 접기" }
-        guard group == .more else { return group.rawValue }
-        return moreStates.map(\.label).joined(separator: ", ") + (open ? " 접기" : " 더 보기")
+        switch group {
+        case .more:
+            let states = moreStates.map(\.label).joined(separator: ", ")
+            return open ? L("\(states) 접기", "Hide more: \(states)") : L("\(states) 더 보기", "Show more: \(states)")
+        case .active: return L("도는 중과 차례 대기", "Running and queued")
+        case .pending: return L("배포 대기", "Ready to deploy")
+        case .moreGaps: return open ? L("운영에 안 나간 변경 접기", "Hide more not in production") : L("운영에 안 나간 변경 더 보기", "Show more not in production")
+        case .ignored: return L("배포와 상관없는 경로만 바뀐 레포", "Only changes that need no deploy")
+        }
     }
 
     var recentStart: Key?
@@ -75,12 +77,12 @@ struct RunList {
                 terms.allSatisfy { term in fields.contains { $0.localizedCaseInsensitiveContains(term) } }
             }
             rows = gaps.filter { gap in
-                matches([gap.repo, gap.branch, gap.environment, "운영 대기", gap.reviewed ? "확인함" : ""]
+                matches([gap.repo, gap.branch, gap.environment, L("운영 대기", "Overdue"), gap.reviewed ? L("확인함", "Reviewed") : ""]
                     + gap.landings.flatMap { [$0.label, $0.title] })
             }.map(Row.gap)
             rows += all.filter { item in
                 let run = item.run
-                return matches([run.repo, run.branch, run.workflow, run.title, item.state.label, item.reviewed ? "확인함" : ""])
+                return matches([run.repo, run.branch, run.workflow, run.title, item.state.label, item.reviewed ? L("확인함", "Reviewed") : ""])
             }.map(Row.run)
             omitted = 0
             return

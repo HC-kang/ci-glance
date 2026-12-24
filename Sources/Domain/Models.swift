@@ -20,13 +20,15 @@ struct Run: Equatable, Identifiable {
     var url: URL?
     /// 이 시도를 시작한 사람의 프로필 사진. avatars.githubusercontent.com의 https 주소만 둔다.
     var avatar: URL?
+    /// 이 실행이 돈 커밋.
+    var sha: String?
 
     /// 이 시도를 시작한 사람. 다시 돌린 실행은 처음 실행한 사람과 다를 수 있다.
     var starter: String? { triggeredBy ?? actor }
     var starterNote: String? {
         guard let starter else { return nil }
-        guard let actor, actor.caseInsensitiveCompare(starter) != .orderedSame else { return "실행: \(starter)" }
-        return "실행: \(actor), 다시 실행: \(starter)"
+        guard let actor, actor.caseInsensitiveCompare(starter) != .orderedSame else { return L("실행: \(starter)", "Started by \(starter)") }
+        return L("실행: \(actor), 다시 실행: \(starter)", "Started by \(actor), re-run by \(starter)")
     }
 
     var reviewKey: String { "\(id):\(attempt)" }
@@ -100,7 +102,7 @@ extension Run: Decodable {
     private enum Key: String, CodingKey {
         case id, name, event, status, conclusion, actor, repository
         case runAttempt = "run_attempt", runNumber = "run_number", workflowId = "workflow_id"
-        case displayTitle = "display_title", headBranch = "head_branch", htmlUrl = "html_url"
+        case displayTitle = "display_title", headBranch = "head_branch", headSha = "head_sha", htmlUrl = "html_url"
         case createdAt = "created_at", runStartedAt = "run_started_at", updatedAt = "updated_at"
         case triggeringActor = "triggering_actor", headRepository = "head_repository"
     }
@@ -116,7 +118,7 @@ extension Run: Decodable {
         attempt = try c.decodeIfPresent(Int.self, forKey: .runAttempt) ?? 1
         number = try c.decode(Int.self, forKey: .runNumber)
         workflowID = try c.decode(Int.self, forKey: .workflowId)
-        workflow = try c.decodeIfPresent(String.self, forKey: .name) ?? "이름 없는 워크플로"
+        workflow = try c.decodeIfPresent(String.self, forKey: .name) ?? L("이름 없는 워크플로", "Unnamed workflow")
         title = try c.decodeIfPresent(String.self, forKey: .displayTitle) ?? ""
         event = try c.decode(String.self, forKey: .event)
         status = try c.decodeIfPresent(String.self, forKey: .status) ?? ""
@@ -128,13 +130,14 @@ extension Run: Decodable {
         let trigger = try c.decodeIfPresent(Account.self, forKey: .triggeringActor)
         actor = actorAccount?.login
         triggeredBy = trigger?.login
+        sha = try c.decodeIfPresent(String.self, forKey: .headSha)
         avatar = (trigger ?? actorAccount)?.avatar.flatMap(AvatarFeed.url)
         url = try c.decodeIfPresent(String.self, forKey: .htmlUrl).flatMap(GitHubLink.url)
         let base = try c.decode(RepoRef.self, forKey: .repository)
         repo = base.name
         // 포크의 main이 이 레포의 main과 섞이지 않게 이름을 나눈다.
         let head = try c.decodeIfPresent(RepoRef.self, forKey: .headRepository)
-        let name = try c.decodeIfPresent(String.self, forKey: .headBranch) ?? "브랜치 없음"
+        let name = try c.decodeIfPresent(String.self, forKey: .headBranch) ?? L("브랜치 없음", "No branch")
         if let head, head.fullName != base.fullName {
             branch = "\(head.fullName.prefix { $0 != "/" }):\(name)"
         } else {

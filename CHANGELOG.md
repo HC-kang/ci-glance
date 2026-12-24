@@ -2,6 +2,22 @@
 
 판 번호는 `VERSION`을 따른다. `vX.Y.Z` 태그를 올리면 릴리스 zip과 SHA-256 값이 만들어진다.
 
+## [0.7.1]
+
+- 화면에 영어를 더한다. macOS의 언어를 따르고, 한국어가 아니면 영어로 보인다. README도 영어와 한국어로 나눈다.
+- 「운영에 안 나간 변경」을 펼치면 안 나간 까닭을 한 문장으로 보이고, 누르면 그 실행을 연다. 까닭은 배포 잡을 건너뜀, 승인 대기, 아직 도는 중, 실패다. 배포 잡을 건너뛴 실행은 GitHub에서 초록색이라 운영에 나간 것으로 잘못 읽기 쉽다.
+- 서버마다 배포 잡을 나눈 레포에서 일부 잡만 나갔으면 「일부만 배포됨」으로 보인다. 전에는 다 나간 것으로 보았다.
+- 배포 도구를 바꿔 더는 쓰지 않는 운영 환경을 「계속 대기 중」으로 보이지 않는다. 마지막 배포 뒤 90일이 넘게 커밋이 250개를 넘어 쌓이면 판정하지 않는다.
+- 기본값을 여러 조직에 맞게 넓힌다. 운영 환경은 `prod, prod-*, production*`(Vercel의 `Production – 프로젝트` 포함), 손으로 배포하는 브랜치는 `main, master`다. 이미 저장한 설정은 바뀌지 않는다.
+
+### English
+
+- The app is now available in English. It follows your macOS language: Korean if that is your language, English otherwise.
+- Expand a repo under “Not in production” to see why the latest commit was not deployed: the deploy job was skipped, the run needs approval, is still running, or failed. Click the sentence to open the run.
+- If you deploy to several servers with separate jobs and only some of them ran, the repo is shown as “Partly deployed”. It used to count as fully deployed.
+- Production environments you no longer use are not shown as waiting forever.
+- Broader defaults: production environments `prod, prod-*, production*`, manually deployed branches `main, master`. Saved settings do not change.
+
 ## [0.7.0]
 
 - 병합했지만 운영에 배포하지 않은 변경을 레포마다 한 줄로 보인다. 펼치면 PR과 마지막 운영 배포가 보인다.

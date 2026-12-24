@@ -108,9 +108,14 @@ actor GitHubClient {
     }
 
     /// 배포의 지금 상태. 아직 상태가 없으면 nil이다.
-    func deploymentState(owner: String, repo: String, id: Int) async throws -> String? {
+    func deploymentStatus(owner: String, repo: String, id: Int) async throws -> DeploymentStatus? {
         try await page("/repos/\(owner)/\(repo)/deployments/\(id)/statuses", query: ["per_page": "1"],
-                       as: [DeploymentStatus].self)!.value.first?.state
+                       as: [DeploymentStatus].self)!.value.first
+    }
+
+    /// 다시 돌리면 잡의 번호가 바뀌지만 옛 번호로도 읽을 수 있다.
+    func job(owner: String, repo: String, id: Int) async throws -> Job {
+        try await page("/repos/\(owner)/\(repo)/actions/jobs/\(id)", as: Job.self)!.value
     }
 
     func compare(owner: String, repo: String, base: String, head: String, etag: String?) async throws -> Page<Comparison>? {

@@ -27,15 +27,15 @@ struct RunRow: View, Equatable {
                     Image(systemName: isOpen ? "chevron.down" : "chevron.right")
                         .foregroundColor(Style.secondary).imageScale(.small).frame(width: 18, height: 32).contentShape(Rectangle())
                 }
-                .accessibilityLabel("\(run.repo), \(run.branch), \(run.shortTitle), 잡 \(isOpen ? "접기" : "펼치기")")
+                .accessibilityLabel("\(run.repo), \(run.branch), \(run.shortTitle), " + (isOpen ? L("잡 접기", "hide jobs") : L("잡 펼치기", "show jobs")))
                 Button { run.url.map(openLink) } label: { summary }
-                    .help(["\(run.repo) / \(run.branch)", "\(run.workflow): \(run.title)", run.starterNote, "GitHub에서 실행 열기"]
+                    .help(["\(run.repo) / \(run.branch)", "\(run.workflow): \(run.title)", run.starterNote, L("GitHub에서 실행 열기", "Open run on GitHub")]
                         .compactMap { $0 }.joined(separator: "\n")).disabled(run.url == nil)
                     .accessibilityLabel(spoken)
-                    .accessibilityHint("GitHub 실행 페이지를 엽니다")
+                    .accessibilityHint(L("GitHub 실행 페이지를 엽니다", "Opens the run on GitHub"))
                     .accessibilityActions {
                         if item.canReview { Button(reviewLabel, action: review) }
-                        Button("계속 안 보기", action: hide)
+                        Button(L("계속 안 보기", "Always hide"), action: hide)
                     }
                 // 나타날 때 옆의 글이 밀리지 않게 자리를 늘 차지하고, 평소에는 흐리게 둔다.
                 if item.canReview {
@@ -54,10 +54,10 @@ struct RunRow: View, Equatable {
                     JobList(monitor: monitor, run: run)
                     Divider()
                     Button(action: hide) {
-                        Label("계속 안 보기", systemImage: "eye.slash")
+                        Label(L("계속 안 보기", "Always hide"), systemImage: "eye.slash")
                     }
                     .buttonStyle(.borderless).font(Style.detail)
-                    .help("같은 레포, 워크플로, 브랜치, PR 여부의 실행과 알림을 숨깁니다 (⇧⌘K)")
+                    .help(L("같은 레포, 워크플로, 브랜치, PR 여부의 실행과 알림을 숨깁니다 (⇧⌘K)", "Hides runs and notifications of this workflow on this repo and branch. PR runs are separate (⇧⌘K)"))
                 }
                     .padding(10)
                     .background(Style.hover, in: RoundedRectangle(cornerRadius: Style.radius))
@@ -73,7 +73,7 @@ struct RunRow: View, Equatable {
         .onHover { hovering = $0 }
         .contextMenu {
             if item.canReview { Button(reviewLabel, action: review) }
-            Button("계속 안 보기", action: hide)
+            Button(L("계속 안 보기", "Always hide"), action: hide)
         }
     }
 
@@ -126,13 +126,13 @@ struct RunRow: View, Equatable {
             .background(Style.hover, in: RoundedRectangle(cornerRadius: 4))
     }
 
-    private var reviewLabel: String { item.reviewed ? "확인함 되돌리기" : "확인함으로 표시" }
+    private var reviewLabel: String { Wording.review(item.reviewed) }
 
     private func review() { monitor.toggleReview(item) }
 
     private var stateText: String {
-        if item.reviewed { return "\(item.state.label), 확인함" }
-        return item.deployUnknown ? "\(item.state.label), 배포 확인 전" : item.state.label
+        if item.reviewed { return L("\(item.state.label), 확인함", "\(item.state.label), reviewed") }
+        return item.deployUnknown ? L("\(item.state.label), 배포 확인 전", "\(item.state.label), deploy unchecked") : item.state.label
     }
 
     @ViewBuilder private var duration: some View {
@@ -157,10 +157,10 @@ private struct JobList: View {
         VStack(alignment: .leading, spacing: Style.gap) {
             switch monitor.details[Monitor.RunKey(run)] {
             case let .loaded(jobs):
-                if jobs.isEmpty { Text("잡이 없습니다").foregroundColor(Style.secondary) }
+                if jobs.isEmpty { Text(L("잡이 없습니다", "No jobs")).foregroundColor(Style.secondary) }
                 ForEach(jobs) { job($0) }
             case .failed:
-                Text("잡을 불러오지 못했습니다. 접었다가 다시 펼쳐 주세요.").foregroundColor(Style.secondary)
+                Text(L("잡을 불러오지 못했습니다. 접었다가 다시 펼쳐 주세요.", "Can't load the jobs. Collapse and expand the run to try again.")).foregroundColor(Style.secondary)
             case .loading, nil:
                 ProgressView().controlSize(.small)
             }
@@ -180,12 +180,12 @@ private struct JobList: View {
         .accessibilityElement(children: .combine)
         if job.state == .failed {
             HStack {
-                Text(job.failedSteps.isEmpty ? "실패한 단계가 없습니다" : "실패한 단계: \(job.failedSteps.map(\.name).joined(separator: ", "))")
+                Text(job.failedSteps.isEmpty ? L("실패한 단계가 없습니다", "No failed step") : L("실패한 단계: ", "Failed step: ") + job.failedSteps.map(\.name).joined(separator: ", "))
                     .font(Style.caption).lineLimit(2)
                 Spacer()
-                Button(monitor.logs[job.id] == nil ? "로그 끝부분" : "로그 접기") { monitor.toggleLog(run, job: job) }
+                Button(monitor.logs[job.id] == nil ? L("로그 끝부분", "End of log") : L("로그 접기", "Hide log")) { monitor.toggleLog(run, job: job) }
                     .controlSize(.small)
-                    .accessibilityLabel("\(job.name) 로그 \(monitor.logs[job.id] == nil ? "끝부분 보기" : "접기")")
+                    .accessibilityLabel(monitor.logs[job.id] == nil ? L("\(job.name) 로그 끝부분 보기", "Show the end of the \(job.name) log") : L("\(job.name) 로그 접기", "Hide the \(job.name) log"))
             }
             .padding(.leading, 22)
             switch monitor.logs[job.id] {

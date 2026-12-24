@@ -14,10 +14,10 @@ struct Prefs: Codable, Equatable {
     var mineOnly = false
     var windowDays = 3
     var deployKeywords = "deploy"
-    var manualBranches = "main"
+    var manualBranches = "main, master"
     /// 병합했지만 운영에 배포하지 않은 변경을 레포마다 보일지.
     var watchReleases = true
-    var releaseEnvironments = "prod, production, production-*"
+    var releaseEnvironments = "prod, prod-*, production*"
     var releaseIgnore = ".github/**, docs/**, *.md"
     /// 병합 뒤 며칠이 지나면 세고 알릴지.
     var releaseDays = 1
@@ -30,7 +30,7 @@ struct Prefs: Codable, Equatable {
         let workflow: String
         var id: Status.Line { line }
         var title: String { "\(line.repo) / \(line.branch)" }
-        var subtitle: String { "\(workflow) (\(line.isPullRequest ? "PR" : "PR 외"))" }
+        var subtitle: String { "\(workflow) (\(line.isPullRequest ? "PR" : L("PR 외", "not PR")))" }
     }
     private(set) var hiddenByOwner: [String: [HiddenLine]] = [:]
     var hidden: [HiddenLine] { hiddenByOwner[owner.lowercased()] ?? [] }

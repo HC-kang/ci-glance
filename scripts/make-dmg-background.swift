@@ -62,7 +62,7 @@ func render(scale: CGFloat) -> NSBitmapImageRep {
         ctx.restoreGState()
     }
     text("CI Glance", 19, .bold, rgb(0xFFFFFF), at: CGPoint(x: 70, y: H - 47))
-    text("GitHub Actions를 메뉴 막대에서", 11.5, .regular, rgb(0xFFFFFF, 0.8), at: CGPoint(x: 71, y: H - 62))
+    text("GitHub Actions in your menu bar", 11.5, .regular, rgb(0xFFFFFF, 0.8), at: CGPoint(x: 71, y: H - 62))
 
     // 가운데 화살표: 왼쪽은 흐리고 오른쪽으로 갈수록 또렷하게
     let from = CGPoint(x: left.x + 78, y: left.y - 6), to = CGPoint(x: right.x - 80, y: right.y - 6)
@@ -91,8 +91,8 @@ func render(scale: CGFloat) -> NSBitmapImageRep {
     rgb(0xFFFFFF).setFill()
     NSBezierPath(roundedRect: pill, xRadius: 17, yRadius: 17).fill()
     ctx.restoreGState()
-    text("CI Glance를 Applications 폴더로 끌어 넣으세요", 13, .semibold, rgb(0x1F2328), at: CGPoint(x: W / 2, y: pill.minY + 9), center: true)
-    text("Developer ID로 서명하고 Apple의 공증을 받은 앱입니다", 10.5, .medium, rgb(0xFFFFFF, 0.88), at: CGPoint(x: W / 2, y: 30), center: true)
+    text("Drag CI Glance to Applications", 13, .semibold, rgb(0x1F2328), at: CGPoint(x: W / 2, y: pill.minY + 9), center: true)
+    text("CI Glance를 Applications 폴더로 끌어 넣으세요", 10.5, .medium, rgb(0xFFFFFF, 0.88), at: CGPoint(x: W / 2, y: 30), center: true)
 
     NSGraphicsContext.restoreGraphicsState()
     return rep

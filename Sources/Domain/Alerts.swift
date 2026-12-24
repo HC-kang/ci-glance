@@ -8,15 +8,15 @@ enum RunAlert: Equatable {
     }
     var title: String {
         switch self {
-        case let .failed(run): return "실패: \(run.repo)"
-        case let .recovered(run): return "워크플로 다시 성공: \(run.repo)"
+        case let .failed(run): return L("실패: \(run.repo)", "Failed: \(run.repo)")
+        case let .recovered(run): return L("워크플로 다시 성공: \(run.repo)", "Workflow recovered: \(run.repo)")
         }
     }
     /// 다시 성공한 실행도 배포 잡은 건너뛰었을 수 있다. 알림은 늦추지 않고, 배포 결과를 모른다고 쓴다.
     func body(rule: DeployRule) -> String {
         let text = "\(run.branch), \(run.workflow)\n\(run.title)"
         guard case .recovered = self, !rule.keywords.isEmpty, !run.isPullRequest else { return text }
-        return text + "\n배포 결과는 아직 확인하지 않았습니다."
+        return text + "\n" + L("배포 결과는 아직 확인하지 않았습니다.", "The deployment has not been checked yet.")
     }
 }
 
