@@ -95,6 +95,28 @@ actor GitHubClient {
         throw APIError.badData
     }
 
+    // ponytail: 환경은 한 쪽(100개)만 읽는다. PR마다 환경을 만드는 레포에서 운영 환경이 밀리면 다음 쪽도 읽는다.
+    func environments(owner: String, repo: String, etag: String?) async throws -> Page<[String]>? {
+        try await page("/repos/\(owner)/\(repo)/environments", query: ["per_page": "100"], etag: etag, as: EnvironmentPage.self)
+            .map { Page(value: $0.value.environments.map(\.name), etag: $0.etag, partial: $0.partial) }
+    }
+
+    /// 새것부터 온다.
+    func deployments(owner: String, repo: String, environment: String, etag: String?) async throws -> Page<[Deployment]>? {
+        try await page("/repos/\(owner)/\(repo)/deployments", query: ["environment": environment, "per_page": "30"],
+                       etag: etag, as: [Deployment].self)
+    }
+
+    /// 배포의 지금 상태. 아직 상태가 없으면 nil이다.
+    func deploymentState(owner: String, repo: String, id: Int) async throws -> String? {
+        try await page("/repos/\(owner)/\(repo)/deployments/\(id)/statuses", query: ["per_page": "1"],
+                       as: [DeploymentStatus].self)!.value.first?.state
+    }
+
+    func compare(owner: String, repo: String, base: String, head: String, etag: String?) async throws -> Page<Comparison>? {
+        try await page("/repos/\(owner)/\(repo)/compare/\(base)...\(head)", etag: etag, as: Comparison.self)
+    }
+
     func log(owner: String, repo: String, job: Job, step: Job.Step?) async throws -> String {
         let (data, _) = try await get("/repos/\(owner)/\(repo)/actions/jobs/\(job.id)/logs")
         // ponytail: 로그를 통째로 받아 뒤쪽 4 MB만 본다. 더 큰 로그가 흔하면 Range 요청으로 바꾼다.

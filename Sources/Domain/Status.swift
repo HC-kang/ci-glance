@@ -120,6 +120,8 @@ enum Status {
 
     struct Summary: Equatable {
         var failed = 0, running = 0, undeployed = 0, waiting = 0, deployPending = 0, deployUnknown = 0, total = 0, reviewed = 0
+        /// 병합하고 정한 날이 지났는데 운영에 배포하지 않은 레포.
+        var overdue = 0
 
         init(_ items: [Item]) {
             running = items.filter(\.isActive).count
@@ -157,7 +159,7 @@ enum Glance: Equatable {
     case setup, lost, loading, quiet, good
     indirect case reviewed(Int, alongside: Glance?)
     indirect case hidden(Int, alongside: Glance)
-    case busy(failed: Int, running: Int, undeployed: Int, waiting: Int, unsure: Int = 0)
+    case busy(failed: Int, running: Int, undeployed: Int, waiting: Int, unsure: Int = 0, overdue: Int = 0)
     /// 나쁜 결과는 없지만, 확인하지 못한 것이 있어 모두 성공이라고 할 수 없다.
     /// `partial`은 SSO 승인을 받지 않아 레포 목록의 일부만 받은 것이다. 빠진 수는 모른다.
     case unsure(repos: Int, deploys: Int, partial: Bool = false)
@@ -168,9 +170,10 @@ enum Glance: Equatable {
             self = .setup
         } else if lost {
             self = .lost
-        } else if summary.failed + summary.running + summary.undeployed + summary.waiting > 0 {
+        } else if summary.failed + summary.running + summary.undeployed + summary.waiting + summary.overdue > 0 {
             self = .busy(failed: summary.failed, running: summary.running,
-                         undeployed: summary.undeployed, waiting: summary.waiting, unsure: unsureRepos)
+                         undeployed: summary.undeployed, waiting: summary.waiting, unsure: unsureRepos,
+                         overdue: summary.overdue)
         } else if loading {
             self = .loading
         } else if unsureRepos + summary.deployUnknown > 0 || partial {
@@ -189,7 +192,7 @@ enum Glance: Equatable {
     }
 
     enum Mark: Hashable {
-        case setup, lost, loading, quiet, good, unsure, failed, undeployed, waiting, running, reviewed, hidden
+        case setup, lost, loading, quiet, good, unsure, failed, undeployed, waiting, overdue, running, reviewed, hidden
     }
 
     /// 메뉴 막대에는 가장 먼저 볼 상태의 수만 쓴다. 나머지는 툴팁과 목록에 보인다.
@@ -204,12 +207,13 @@ enum Glance: Equatable {
         case .quiet: return (.quiet, nil)
         case .good: return (.good, nil)
         case .unsure: return (.unsure, nil)
-        case let .busy(failed, running, undeployed, waiting, unsure):
+        case let .busy(failed, running, undeployed, waiting, unsure, overdue):
             if failed > 0 { return (.failed, failed) }
             if undeployed > 0 { return (.undeployed, undeployed) }
             if waiting > 0 { return (.waiting, waiting) }
             // 확인하지 못한 레포가 있으면 도는 중도 낡은 정보일 수 있다.
             if unsure > 0 { return (.unsure, unsure) }
+            if overdue > 0 { return (.overdue, overdue) }
             return (.running, running)
         }
     }
@@ -230,9 +234,9 @@ enum Glance: Equatable {
             return ((partial ? ["일부 레포만 확인했습니다"] : []) +
                     [("새로 확인하지 못한 레포", repos), ("배포를 확인하지 못한 실행", deploys)]
                 .filter { $0.1 > 0 }.map { "\($0.0) \($0.1)개" }).joined(separator: ", ")
-        case let .busy(failed, running, undeployed, waiting, unsure):
+        case let .busy(failed, running, undeployed, waiting, unsure, overdue):
             return [("실패", failed), ("도는 중", running), ("배포 안 됨", undeployed), ("승인 대기", waiting),
-                    ("확인 못 한 레포", unsure)]
+                    ("운영 대기", overdue), ("확인 못 한 레포", unsure)]
                 .filter { $0.1 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
         }
     }

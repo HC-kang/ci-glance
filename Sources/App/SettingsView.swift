@@ -50,6 +50,7 @@ struct SettingsView: View {
                     LoginItem(isDemo: isDemo)
                 case .rules:
                     deploys
+                    releases
                     alerts
                 case .usage:
                     status
@@ -285,13 +286,29 @@ struct SettingsView: View {
             TextField("배포 잡 이름에 들어가는 말", text: $monitor.prefs.deployKeywords)
             TextField("손으로 배포하는 브랜치", text: $monitor.prefs.manualBranches)
             Stepper("최근 \(monitor.prefs.windowDays)일의 실행을 봅니다", value: $monitor.prefs.windowDays, in: 1...30)
-            note("실행은 성공했는데 배포 잡을 모두 건너뛰었으면 「배포 안 됨」으로 보입니다. 손으로 배포하는 브랜치는 「배포 대기」로 보입니다. 여러 개는 쉼표로 나눕니다.")
+            note("실행은 성공했는데 배포 잡을 모두 건너뛰었으면 「배포 안 됨」으로 보입니다. 손으로 배포하는 브랜치는 「배포 대기」로 보이고, 운영 배포를 판정한 레포에서는 「운영에 안 나간 변경」이 대신합니다. 여러 개는 쉼표로 나눕니다.")
+        }
+    }
+
+    private var releases: some View {
+        Section("운영 배포 판정 (자동 저장)") {
+            Toggle("병합했지만 운영에 안 나간 변경 보기", isOn: $monitor.prefs.watchReleases)
+            if monitor.prefs.watchReleases {
+                TextField("운영 환경 이름", text: $monitor.prefs.releaseEnvironments)
+                TextField("배포와 상관없는 경로", text: $monitor.prefs.releaseIgnore)
+                Stepper("병합 뒤 \(monitor.prefs.releaseDays)일이 지나면 세고 알립니다", value: $monitor.prefs.releaseDays, in: 1...30)
+                note("GitHub의 배포 기록에서 마지막으로 성공한 운영 배포와 배포하는 브랜치를 비교합니다. 바뀐 파일이 모두 상관없는 경로에 있으면 세지 않습니다. 여러 개는 쉼표로 나누고, *를 쓸 수 있습니다.")
+                let counts = monitor.releaseCounts
+                if counts.judged + counts.none > 0 {
+                    note("운영 배포를 판정한 레포는 \(counts.judged)개입니다. 운영 배포 기록이 없는 레포 \(counts.none)개는 판정하지 않습니다.")
+                }
+            }
         }
     }
 
     private var alerts: some View {
         Section("알림") {
-            Toggle("실패했을 때와 다시 성공했을 때 알리기", isOn: $monitor.prefs.notify)
+            Toggle(monitor.prefs.watchReleases ? "실패, 다시 성공, 늦어진 운영 배포 알리기" : "실패했을 때와 다시 성공했을 때 알리기", isOn: $monitor.prefs.notify)
             if monitor.prefs.notify {
                 if notificationsBlocked {
                     HStack {

@@ -73,11 +73,12 @@ struct Job: Decodable, Equatable, Identifiable {
 }
 
 struct Repo: Decodable, Equatable {
-    private enum CodingKeys: String, CodingKey { case name, pushedAt = "pushed_at", archived, disabled }
+    private enum CodingKeys: String, CodingKey { case name, pushedAt = "pushed_at", archived, disabled, defaultBranch = "default_branch" }
     var name: String
     var pushedAt: Date?
     var archived: Bool?
     var disabled: Bool?
+    var defaultBranch: String?
 }
 
 struct RunPage: Decodable {

@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private var previews: [NSWindow] = []
     private var hasListPreview = false
     private var shown: Glance?
+    private var shownTip = ""
     private var subscriptions: Set<AnyCancellable> = []
     private let network = NWPathMonitor()
     private var activity: NSObjectProtocol?
@@ -50,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
         if demo == nil {
             monitor.onAlert = { [weak self] in self?.send($0) }
+            monitor.onOverdue = { [weak self] in self?.send($0) }
             UNUserNotificationCenter.current().delegate = self
             monitor.$lastContact.compactMap { $0 }.first().sink { [weak self] _ in self?.askForNotifications() }.store(in: &subscriptions)
             watchSystem()
@@ -144,11 +146,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     private func drawIcon() {
         let glance = monitor.glance
-        guard glance != shown, let button = item.button else { return }
+        // 새 병합은 그림을 바꾸지 않고 툴팁에만 쓴다.
+        let fresh = monitor.freshCount
+        let tip = glance.text + (fresh > 0 ? ", 운영에 안 나간 새 병합 \(fresh)" : "")
+        guard glance != shown || tip != shownTip, let button = item.button else { return }
+        if glance != shown { button.image = GlanceImage.draw(glance) }
         shown = glance
-        button.image = GlanceImage.draw(glance)
-        button.toolTip = "CI Glance: \(glance.text)"
-        button.setAccessibilityLabel("CI Glance, \(glance.text)")
+        shownTip = tip
+        button.toolTip = "CI Glance: \(tip)"
+        button.setAccessibilityLabel("CI Glance, \(tip)")
     }
 
     // MARK: - 창
@@ -282,6 +288,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             if let url = alert.run.url { content.userInfo = ["url": url.absoluteString] }
             let id = "\(alert.run.id)-\(alert.run.attempt)"
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+        }
+    }
+
+    private func send(_ gaps: [Gap]) {
+        for gap in gaps {
+            let content = UNMutableNotificationContent()
+            content.title = "운영에 안 나간 변경: \(gap.repo)"
+            content.body = [gap.landings.last.map { "\($0.label) \($0.title)" },
+                            "병합한 지 \(monitor.prefs.releaseDays)일이 지났지만 \(gap.environment)에 배포되지 않았습니다."]
+                .compactMap { $0 }.joined(separator: "\n")
+            if let url = gap.url { content.userInfo = ["url": url.absoluteString] }
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: gap.reviewKey, content: content, trigger: nil))
         }
     }
 

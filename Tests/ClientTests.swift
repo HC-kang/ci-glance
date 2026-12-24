@@ -89,7 +89,11 @@ func clientTests() async {
     let page = try? await client.runs(owner: "maple-works", repo: "orchard-api", etag: nil)
     _ = try? await client.jobs(owner: "maple-works", repo: "orchard-api", run: 3)
     _ = try? await client.log(owner: "maple-works", repo: "orchard-api", job: job, step: nil)
-    equal("앱이 쓰는 API를 모두 불렀다", FakeGitHub.seen.count, 7)
+    _ = try? await client.environments(owner: "maple-works", repo: "orchard-api", etag: nil)
+    _ = try? await client.deployments(owner: "maple-works", repo: "orchard-api", environment: "prod", etag: nil)
+    _ = try? await client.deploymentState(owner: "maple-works", repo: "orchard-api", id: 1)
+    _ = try? await client.compare(owner: "maple-works", repo: "orchard-api", base: "a1", head: "main", etag: nil)
+    equal("앱이 쓰는 API를 모두 불렀다", FakeGitHub.seen.count, 11)
     check("모든 요청이 본문 없는 GET이고 api.github.com으로만 간다", FakeGitHub.seen.allSatisfy {
         $0.httpMethod == "GET" && $0.httpBody == nil && $0.httpBodyStream == nil && $0.url?.host == "api.github.com" && $0.url?.scheme == "https"
     })
@@ -122,7 +126,7 @@ func clientTests() async {
     do { unchanged = try await client.runs(owner: "maple-works", repo: "orchard-api", etag: "W/\"a\"") == nil } catch {}
     check("304는 바뀐 것이 없다는 뜻이다", unchanged)
     let after = await client.usage(now: Date())
-    equal("304는 한도를 쓴 수에 넣지 않는다", [after.sent, after.counted], [8, 7])
+    equal("304는 한도를 쓴 수에 넣지 않는다", [after.sent, after.counted], [12, 11])
 
     FakeGitHub.reset { request in
         request.url!.host == "api.github.com" ? .init(status: 302, headers: ["Location": "https://logs.example.net/1"]) : .init(body: "끝")
@@ -230,7 +234,7 @@ func monitorTests() async {
     let monitor = Monitor(defaults: defaults, now: { clock }, token: { _ in tokens += 1; return "secret-token" }, makeClient: FakeGitHub.client)
     monitor.onAlert = { alerts += $0.map(\.title) }
     equal("고르기 전에는 연결하지 않는다", monitor.glance, .setup)
-    monitor.prefs = Prefs(account: "dana", owner: "maple-works")
+    monitor.prefs = Prefs(account: "dana", owner: "maple-works", watchReleases: false)
     monitor.stop()
     func cycle(after seconds: TimeInterval = 600) async { clock += seconds; serve(); await monitor.cycle() }
 
@@ -470,6 +474,7 @@ func cadenceTests() async {
     var clock = t0
     var prefs = Prefs(account: "demo", owner: "sample")
     prefs.deployKeywords = ""
+    prefs.watchReleases = false
     prefs.save(defaults)
     let monitor = Monitor(defaults: defaults, now: { clock }, token: { _ in "demo" }, makeClient: FakeGitHub.client)
     var sent: [String: [Int]] = [:], notices: [Int] = []
