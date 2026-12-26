@@ -1,5 +1,4 @@
 import SwiftUI
-import UserNotifications
 
 struct SettingsView: View {
     private static let icon: NSImage = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
@@ -137,11 +136,8 @@ struct SettingsView: View {
                     Text(L("붙여 넣은 토큰", "Pasted token")).tag(Prefs.Method.pasted)
                 }.pickerStyle(.segmented)
                 if monitor.prefs.method == .gh {
-                    HStack {
-                        TextField(L("gh 위치", "gh location"), text: $ghPathDraft, prompt: Text(L("자동으로 찾기", "Find automatically"))).onSubmit(savePath)
-                        Button(L("저장", "Save"), action: savePath).disabled(ghPathDraft == monitor.prefs.ghPath)
-                            .accessibilityLabel(L("gh 위치 저장", "Save gh location"))
-                    }
+                    savedField(L("gh 위치", "gh location"), $ghPathDraft, prompt: L("자동으로 찾기", "Find automatically"),
+                               canSave: ghPathDraft != monitor.prefs.ghPath, saveLabel: L("gh 위치 저장", "Save gh location"), save: savePath)
                     note(L("gh의 활성 계정은 바꾸지 않습니다. 토큰은 메모리에만 둡니다.", "The active gh account is not changed. The token is kept in memory only."))
                 } else {
                     SecureField(L("토큰", "Token"), text: $tokenDraft, prompt: Text("github_pat_…"))
@@ -180,21 +176,26 @@ struct SettingsView: View {
                    symbol: personal ? "person" : "building.2",
                    selected: draftAccount == nil && name == monitor.prefs.owner) { pickOwner(name) }
         }
-        HStack {
-            TextField(L("직접 쓰기", "Other"), text: $ownerDraft, prompt: Text(L("조직 이름", "Organization name")))
-                .onSubmit(saveOwner)
-            Button(L("저장", "Save"), action: saveOwner)
-                .disabled(!Prefs.isOwner(ownerDraft) || (draftAccount == nil && ownerDraft == monitor.prefs.owner))
-                .accessibilityLabel(L("조직 이름 저장", "Save organization name"))
-        }
+        savedField(L("직접 쓰기", "Other"), $ownerDraft, prompt: L("조직 이름", "Organization name"),
+                   canSave: Prefs.isOwner(ownerDraft) && (draftAccount != nil || ownerDraft != monitor.prefs.owner),
+                   saveLabel: L("조직 이름 저장", "Save organization name"), save: saveOwner)
         if !ownerDraft.isEmpty && !Prefs.isOwner(ownerDraft) {
             note(L("영문자, 숫자, 하이픈, 밑줄만 쓸 수 있습니다. 하이픈으로 시작할 수 없습니다.", "Use only letters, digits, hyphens and underscores. It can't start with a hyphen."))
         }
         if let ownerNote { note(ownerNote) }
     }
 
+    /// 저장을 눌러야 반영되는 글 칸.
+    private func savedField(_ title: String, _ text: Binding<String>, prompt: String, canSave: Bool, saveLabel: String,
+                            save: @escaping () -> Void) -> some View {
+        HStack {
+            TextField(title, text: text, prompt: Text(prompt)).onSubmit(save)
+            Button(L("저장", "Save"), action: save).disabled(!canSave).accessibilityLabel(saveLabel)
+        }
+    }
+
     private func savePath() {
-        ghPathDraft = ghPathDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        ghPathDraft = ghPathDraft.trimmed
         monitor.prefs.ghPath = ghPathDraft
     }
 
@@ -221,7 +222,7 @@ struct SettingsView: View {
         draftAccount = nil
     }
 
-    private var trimmedToken: String { tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var trimmedToken: String { tokenDraft.trimmed }
 
     private func saveToken() {
         guard !isDemo else { return }
@@ -258,7 +259,7 @@ struct SettingsView: View {
         var prefs = monitor.prefs
         prefs.account = selectedAccount
         loadingOwners = false
-        guard prefs.method == .pasted || !prefs.account.isEmpty else { owners = []; return }
+        guard prefs.method == .pasted || !prefs.account.isEmpty else { return }
         do {
             if isDemo {
                 owners = prefs.account == "demo-build" ? ["demo-build", "demo-lab"] : [Demo.login, "demo-space"]
@@ -272,17 +273,9 @@ struct SettingsView: View {
             ownerNote = found.partial ? L("SSO 승인을 받지 않은 조직은 목록에 없습니다. 이름을 직접 써 주세요.", "Organizations without SSO authorization are not listed. Type the name instead.") : nil
         } catch {
             guard !Task.isCancelled else { return }
-            owners = []
-            let trouble: Monitor.Trouble
-            switch error {
-            case let error as TokenError: trouble = .token(error)
-            case APIError.unauthorized: trouble = .unauthorized
-            case APIError.denied:
-                ownerNote = L("이 토큰으로는 조직 목록을 볼 수 없습니다. 이름을 직접 써 주세요.", "This token can't list organizations. Type the name instead.")
-                return
-            default: trouble = .offline
-            }
-            ownerNote = trouble.notice.text
+            ownerNote = error as? APIError == .denied
+                ? L("이 토큰으로는 조직 목록을 볼 수 없습니다. 이름을 직접 써 주세요.", "This token can't list organizations. Type the name instead.")
+                : Monitor.Trouble(error).notice.text
         }
     }
 
@@ -340,18 +333,14 @@ struct SettingsView: View {
         let midnight = Calendar.current.startOfDay(for: Date())
         return Binding(
             get: { Calendar.current.date(byAdding: .minute, value: monitor.prefs.quiet[keyPath: path], to: midnight) ?? midnight },
-            set: {
-                let parts = Calendar.current.dateComponents([.hour, .minute], from: $0)
-                monitor.prefs.quiet[keyPath: path] = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
-            })
+            set: { monitor.prefs.quiet[keyPath: path] = QuietHours.minute(of: $0) })
     }
 
     private func checkNotifications() async {
         guard !isDemo, monitor.prefs.notify else { return }
-        let center = UNUserNotificationCenter.current()
         // 연결하기 전에는 묻지 않는다. 첫 연결 때 AppDelegate가 묻는다.
-        if monitor.lastContact != nil { _ = try? await center.requestAuthorization(options: [.alert, .sound]) }
-        notificationsBlocked = await center.notificationSettings().authorizationStatus == .denied
+        if monitor.lastContact != nil { await Notifier.askPermission() }
+        notificationsBlocked = await Notifier.center.notificationSettings().authorizationStatus == .denied
     }
 
     private var status: some View {
@@ -370,7 +359,7 @@ struct SettingsView: View {
                 HStack {
                     Text(Bundle.main.object(forInfoDictionaryKey: "CIGlanceBuild") as? String ?? "?")
                     Button(L("업데이트 확인", "Check for updates")) { Task { await monitor.checkForUpdate(manual: !isDemo) } }
-                        .disabled(isDemo || [.checking].contains(monitor.update) || { if case .installing = monitor.update { return true }; return false }())
+                        .disabled(isDemo || monitor.update == .checking || monitor.update.isInstalling)
                 }
             }
             updateState
@@ -384,11 +373,11 @@ struct SettingsView: View {
         case .upToDate: note(L("최신 판입니다. 하루에 한 번 새 판을 확인합니다.", "You have the latest version. The app checks once a day."))
         case .available(let release):
             HStack {
-                note(L("새 판 \(release.version)이 있습니다.", "Version \(release.version) is available."))
+                note(Wording.available(release) + ".")
                 Spacer()
                 Button(L("업데이트", "Update")) { installUpdate() }
             }
-        case .installing(let release): note(L("\(release.version)을 받아 검증하는 중입니다. 끝나면 앱을 다시 켭니다.", "Downloading and verifying \(release.version). The app restarts when it is done."))
+        case .installing(let release): note(Wording.installing(release) + L(". 끝나면 앱을 다시 켭니다.", ". The app restarts when it is done."))
         case .failed(let text, _): note(text)
         }
     }

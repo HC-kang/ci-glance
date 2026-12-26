@@ -16,3 +16,19 @@ func L(_ korean: @autoclosure () -> String, _ english: @autoclosure () -> String
 func plural(_ number: Int, _ one: String, _ many: String? = nil) -> String {
     "\(number) \(number == 1 ? one : many ?? one + "s")"
 }
+
+extension String {
+    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    /// ASCII 영문자와 숫자, 그리고 `extra`에 있는 글자만 썼는가.
+    func isASCIIName(allowing extra: String) -> Bool {
+        allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || extra.contains($0)) }
+    }
+}
+
+extension Set {
+    /// 있으면 빼고 없으면 넣는다.
+    mutating func toggle(_ member: Element) {
+        if remove(member) == nil { insert(member) }
+    }
+}

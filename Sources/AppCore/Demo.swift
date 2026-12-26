@@ -36,6 +36,7 @@ struct Demo {
         let now = clock - (name == "offline" ? 1500 : name == "limited" ? 420 : 0)
         lastContact = now
         var id = 100
+        func link(_ repo: String, _ path: String) -> URL { URL(string: "https://github.com/demo-space/\(repo)/\(path)")! }
         func job(_ name: String, _ conclusion: String?, _ seconds: Double, steps: [Job.Step] = []) -> Job {
             id += 1
             return Job(id: id, name: name, status: conclusion == nil ? "in_progress" : "completed", conclusion: conclusion,
@@ -48,7 +49,7 @@ struct Demo {
             let run = Run(id: id, attempt: 1, number: id, workflowID: abs((repo + workflow).hashValue), workflow: workflow,
                           title: title, repo: repo, branch: branch, event: event, status: status, conclusion: conclusion,
                           startedAt: start, updatedAt: conclusion == nil ? now : start + seconds, actor: actor,
-                          triggeredBy: actor, url: URL(string: "https://github.com/demo-space/\(repo)/actions/runs/\(id)"), sha: sha)
+                          triggeredBy: actor, url: link(repo, "actions/runs/\(id)"), sha: sha)
             let repoState = Repo(name: repo, pushedAt: start)
             watched[repo, default: .init(repo: repoState, checkedAt: now)].runs.append(run)
             jobs[id] = list.isEmpty ? [job("build", conclusion, seconds)] : list
@@ -114,10 +115,8 @@ struct Demo {
                 track.deployed = base
                 track.branch = "main"
                 track.comparison = Comparison(status: "ahead", ahead: commits, commits: list, paths: paths,
-                                              url: URL(string: "https://github.com/demo-space/\(repo)/compare/0a1b2c3...main"))
-                track.partial = missing.map {
-                    PartialDeploy(jobs: [$0], run: 1, url: URL(string: "https://github.com/demo-space/\(repo)/actions/runs/1")!)
-                }
+                                              url: link(repo, "compare/0a1b2c3...main"))
+                track.partial = missing.map { PartialDeploy(jobs: [$0], run: 1, url: link(repo, "actions/runs/1")) }
                 releases[repo] = ReleaseState(environments: ["prod"], tracks: ["prod": track])
                 watched[repo, default: .init(repo: Repo(name: repo, pushedAt: now), checkedAt: now)].checkedAt = now
             }

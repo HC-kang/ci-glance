@@ -143,9 +143,9 @@ extension ReleaseState.Track {
         let earlier = recent.prefix(3).map { sha in list.filter { $0.sha == sha } }.filter { $0.count > 1 }
         guard !earlier.isEmpty, let source = states[deployed.key]?.source else { return }
         let jobs = try await client.jobs(owner: owner, repo: repo, run: source.run)
-        partialPending = jobs.contains { $0.status != "completed" }
+        partialPending = jobs.contains { !$0.isCompleted }
         // 도는 잡이 있으면 곧 나갈 수 있으므로 기다린다. 승인을 기다리는 잡은 나가지 않은 것이다.
-        guard jobs.allSatisfy({ ["completed", "waiting"].contains($0.status) }) else { return }
+        guard jobs.allSatisfy({ $0.isCompleted || $0.status == "waiting" }) else { return }
         // 같은 커밋이 다른 실행에서 나갔으면 빠진 것이 아니다.
         let done = try await deployedJobs(list.filter { $0.sha == deployed.sha }, client, owner: owner, repo: repo).values.reduce(into: Set()) { $0.formUnion($1) }
         let left = jobs.filter { $0.conclusion != "success" && !done.contains($0.name) }

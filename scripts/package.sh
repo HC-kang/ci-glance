@@ -70,19 +70,19 @@ fi
 mkdir "$stage/zip" && ditto -x -k "dist/$NAME.zip" "$stage/zip"
 mnt="$stage/mnt" && mkdir "$mnt"
 hdiutil attach -quiet -readonly -nobrowse -mountpoint "$mnt" "dist/$NAME.dmg"
+trap 'hdiutil detach -quiet "$mnt" && rm -rf "$stage"' EXIT
 for got in "$stage/zip/CIGlance.app" "$mnt/CIGlance.app"; do
-  codesign --verify --deep --strict "$got" || { hdiutil detach -quiet "$mnt"; fail "$got 서명 검증 실패"; }
-  [ "$(cdhash "$got")" = "$want" ] || { hdiutil detach -quiet "$mnt"; fail "$got CDHash가 다르다"; }
+  codesign --verify --deep --strict "$got" || fail "$got 서명 검증 실패"
+  [ "$(cdhash "$got")" = "$want" ] || fail "$got CDHash가 다르다"
   if [ -n "${NOTARY_PROFILE:-}" ]; then
-    xcrun stapler validate -q "$got" || { hdiutil detach -quiet "$mnt"; fail "$got에 공증 표가 없다"; }
-    spctl -a -t exec "$got" 2>/dev/null || { hdiutil detach -quiet "$mnt"; fail "Gatekeeper가 $got를 거부한다"; }
+    xcrun stapler validate -q "$got" || fail "$got에 공증 표가 없다"
+    spctl -a -t exec "$got" 2>/dev/null || fail "Gatekeeper가 $got를 거부한다"
   fi
 done
-[ "$(readlink "$mnt/Applications")" = /Applications ] || { hdiutil detach -quiet "$mnt"; fail "dmg에 Applications 바로 가기가 없다"; }
+[ "$(readlink "$mnt/Applications")" = /Applications ] || fail "dmg에 Applications 바로 가기가 없다"
 for f in .DS_Store .background.tiff .VolumeIcon.icns; do
-  [ -f "$mnt/$f" ] || { hdiutil detach -quiet "$mnt"; fail "dmg에 ${f}가 없다"; }
+  [ -f "$mnt/$f" ] || fail "dmg에 ${f}가 없다"
 done
-hdiutil detach -quiet "$mnt"
 
 (cd dist && shasum -a 256 "$NAME.zip" "$NAME.dmg" > SHA256SUMS && shasum -a 256 -c SHA256SUMS >/dev/null)
 echo "$want" > dist/CDHASH

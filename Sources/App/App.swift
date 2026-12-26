@@ -18,6 +18,7 @@ enum CIGlanceApp {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
     private let demo = ProcessInfo.processInfo.environment["CIGLANCE_DEMO"]
+    private var isDemo: Bool { demo != nil }
     private lazy var monitor = Monitor(demo: demo != nil)
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
@@ -49,10 +50,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
             .sink { [weak self] _ in self?.drawIcon() }.store(in: &subscriptions)
         drawIcon()
 
-        if demo == nil {
+        if !isDemo {
             monitor.onAlert = { [weak self] in self?.send($0) }
-            monitor.onOverdue = { [weak self] in self?.send($0) }
-            UNUserNotificationCenter.current().delegate = self
+            monitor.onOverdue = { [monitor] gaps in gaps.forEach { Notifier.post($0.overdueBanner(days: monitor.prefs.releaseDays)) } }
+            Notifier.center.delegate = self
             monitor.$lastContact.compactMap { $0 }.first().sink { [weak self] _ in self?.askForNotifications() }.store(in: &subscriptions)
             watchSystem()
             monitor.start()
@@ -70,15 +71,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     // 목록이나 설정을 열기 전에는 SwiftUI 장면을 만들지 않는다.
     private func installCommands() {
         let menu = NSMenu()
-        let app = NSMenu()
-        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = app
+        func submenu(_ title: String = "") -> NSMenu {
+            let sub = NSMenu(title: title)
+            menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = sub
+            return sub
+        }
+        let app = submenu()
         app.addItem(withTitle: L("설정…", "Settings…"), action: #selector(openSettings), keyEquivalent: ",").target = self
         app.addItem(withTitle: L("CI Glance 종료", "Quit CI Glance"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        let file = NSMenu(title: L("파일", "File"))
-        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = file
-        file.addItem(withTitle: L("창 닫기", "Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        let edit = NSMenu(title: L("편집", "Edit"))
-        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = edit
+        submenu(L("파일", "File")).addItem(withTitle: L("창 닫기", "Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let edit = submenu(L("편집", "Edit"))
         for (name, action, key) in [(L("실행 취소", "Undo"), "undo:", "z"), (L("다시 실행", "Redo"), "redo:", "Z"),
                                     (L("오려두기", "Cut"), "cut:", "x"), (L("복사", "Copy"), "copy:", "c"),
                                     (L("붙여넣기", "Paste"), "paste:", "v"), (L("모두 선택", "Select All"), "selectAll:", "a")] {
@@ -89,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     private var list: ListView {
         ListView(monitor: monitor, openSettings: { [weak self] in self?.openSettings() }, openLink: { [weak self] url in
-            if self?.demo != nil {
+            if self?.isDemo == true {
                 NSLog("데모에서 실행 열기: %@", url.lastPathComponent)
                 return
             }
@@ -98,14 +100,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }, installUpdate: { [weak self] in self?.installUpdate() })
     }
 
-    private var settingsView: SettingsView {
-        SettingsView(monitor: monitor, isDemo: demo != nil, installUpdate: { [weak self] in self?.installUpdate() })
+    private func makeSettingsWindow() -> NSWindow {
+        makeWindow(L("CI Glance 설정", "CI Glance Settings"),
+                   SettingsView(monitor: monitor, isDemo: isDemo, installUpdate: { [weak self] in self?.installUpdate() }))
     }
 
     // MARK: - 업데이트
 
     private func installUpdate() {
-        if demo != nil { return NSLog("데모에서 업데이트") }
+        if isDemo { return NSLog("데모에서 업데이트") }
         Task { if await monitor.installUpdate() { relaunch() } }
     }
 
@@ -206,10 +209,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     @objc func openSettings() {
         popover.performClose(nil)
-        let window = settings ?? makeWindow(L("CI Glance 설정", "CI Glance Settings"), settingsView)
+        let window = settings ?? makeSettingsWindow()
         settings = window
         window.center()
-        if demo != nil && hasListPreview {
+        if isDemo && hasListPreview {
             window.orderBack(nil)
             return
         }
@@ -235,9 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if names.contains("update-check") { checkUpdateInstall() }
         if names.contains("notify-check") { checkNotification() }
         if hasListPreview { previews.append(makeWindow(L("CI Glance 목록", "CI Glance List"), list)) }
-        if names.contains("settings") {
-            previews.append(makeWindow(L("CI Glance 설정", "CI Glance Settings"), settingsView))
-        }
+        if names.contains("settings") { previews.append(makeSettingsWindow()) }
         monitor.isListVisible = hasListPreview
         previews.forEach { $0.orderBack(nil) }
     }
@@ -249,10 +250,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
               case let .loaded(jobs) = monitor.details[Monitor.RunKey(run)] else { exit(1) }
         run.title = L("시험 알림입니다. 누르면 GitHub이 열립니다", "Test notification. Click it to open GitHub")
         run.url = GitHubLink.url("https://github.com/\(ReleaseFeed.repo)/actions")
-        send([.failed(run, jobs: jobs.filter { !$0.failedSteps.isEmpty })])
+        let alert = RunAlert.failed(run, jobs: jobs.filter { !$0.failedSteps.isEmpty })
+        send([alert])
+        let id = alert.banner(rule: monitor.prefs.deployRule).id
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-            UNUserNotificationCenter.current().getDeliveredNotifications { list in
-                let found = list.contains { $0.request.identifier == "\(run.id)-\(run.attempt)" }
+            Notifier.center.getDeliveredNotifications { list in
+                let found = list.contains { $0.request.identifier == id }
                 print(found ? "알림이 도착했다" : "알림이 도착하지 않았다")
                 exit(found ? 0 : 1)
             }
@@ -294,35 +297,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
 
     private func askForNotifications() {
         guard monitor.prefs.notify else { return }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        Task { await Notifier.askPermission() }
     }
 
     private func send(_ alerts: [RunAlert]) {
-        for alert in alerts {
-            let content = UNMutableNotificationContent()
-            content.title = alert.title
-            content.body = alert.body(rule: monitor.prefs.deployRule)
-            if case .failed = alert { content.sound = .default }
-            if let url = alert.run.url { content.userInfo = ["url": url.absoluteString] }
-            let id = "\(alert.run.id)-\(alert.run.attempt)"
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
-        }
-    }
-
-    private func send(_ gaps: [Gap]) {
-        for gap in gaps {
-            let content = UNMutableNotificationContent()
-            content.title = L("운영에 안 나간 변경: \(gap.repo)", "Not in production: \(gap.repo)")
-            content.body = [gap.partial == nil ? gap.landings.last.map { "\($0.label) \($0.title)" } : gap.brief,
-                            gap.partial == nil
-                                ? L("병합한 지 \(monitor.prefs.releaseDays)일이 지났지만 \(gap.environment)에 배포되지 않았습니다.",
-                                    "Merged " + plural(monitor.prefs.releaseDays, "day") + " ago but not deployed to \(gap.environment).")
-                                : L("일부만 배포한 지 \(monitor.prefs.releaseDays)일이 지났습니다.",
-                                    "Only partly deployed for " + plural(monitor.prefs.releaseDays, "day") + ".")]
-                .compactMap { $0 }.joined(separator: "\n")
-            if let url = gap.url { content.userInfo = ["url": url.absoluteString] }
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: gap.reviewKey, content: content, trigger: nil))
-        }
+        alerts.forEach { Notifier.post($0.banner(rule: monitor.prefs.deployRule)) }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
@@ -331,8 +310,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        guard let text = response.notification.request.content.userInfo["url"] as? String, let url = GitHubLink.url(text) else { return }
-        await openAfterActivation(url)
+        if let url = Notifier.url(response) { await openAfterActivation(url) }
     }
 
     /// 알림을 누르면 macOS가 이 앱을 앞으로 가져온다. 그와 동시에 브라우저를 열면 창이 없는 이 앱이 다시 앞자리를 가져가,

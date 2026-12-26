@@ -54,20 +54,18 @@ enum Style {
     }
 }
 
-extension Job {
-    var state: RunState {
-        guard status == "completed" else {
-            return status == "in_progress" ? .running : status == "waiting" ? .waiting : .queued
-        }
-        if RunState.failures.contains(conclusion ?? "") { return .failed }
-        return conclusion == "success" ? .success : conclusion == "cancelled" ? .cancelled : .skipped
-    }
-    var label: String { conclusion == "skipped" ? L("건너뜀", "Skipped") : state.label }
-}
-
 enum Wording {
+    static var hide: String { L("계속 안 보기", "Always hide") }
+    static var openRun: String { L("GitHub에서 실행 열기", "Open run on GitHub") }
+    static var compare: String { L("GitHub에서 비교 보기", "Compare on GitHub") }
     static func review(_ reviewed: Bool) -> String {
         reviewed ? L("확인함 되돌리기", "Undo reviewed") : L("확인함으로 표시", "Mark as reviewed")
+    }
+    static func available(_ release: ReleaseFeed.Release) -> String {
+        L("새 판 \(release.version)이 있습니다", "Version \(release.version) is available")
+    }
+    static func installing(_ release: ReleaseFeed.Release) -> String {
+        L("\(release.version)을 받아 검증하는 중입니다", "Downloading and verifying \(release.version)")
     }
 }
 
@@ -99,6 +97,8 @@ enum Format {
     static func time(_ date: Date) -> String {
         Calendar.current.isDateInToday(date) ? clock.string(from: date) : day.string(from: date)
     }
+
+    static func asOf(_ date: Date) -> String { L("\(time(date)) 기준", "As of \(time(date))") }
 }
 
 struct ToolButton: ButtonStyle {
@@ -139,10 +139,15 @@ struct StatusGlyph: View {
     }
 
     var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 15, weight: .medium))
-            .foregroundColor(current || state == .success ? Style.ink(state, scheme) : Style.secondary)
-            .frame(width: 20, height: 20)
-            .accessibilityHidden(true)
+        Glyph(symbol: symbol, color: current || state == .success ? Style.ink(state, scheme) : Style.secondary)
+    }
+}
+
+struct Glyph: View {
+    let symbol: String
+    let color: Color
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: 15, weight: .medium)).foregroundColor(color)
+            .frame(width: 20, height: 20).accessibilityHidden(true)
     }
 }
