@@ -233,12 +233,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         hasListPreview = names.contains("list")
         if names.contains("popover-check") { checkPopoverPosition() }
         if names.contains("update-check") { checkUpdateInstall() }
+        if names.contains("notify-check") { checkNotification() }
         if hasListPreview { previews.append(makeWindow(L("CI Glance 목록", "CI Glance List"), list)) }
         if names.contains("settings") {
             previews.append(makeWindow(L("CI Glance 설정", "CI Glance Settings"), settingsView))
         }
         monitor.isListVisible = hasListPreview
         previews.forEach { $0.orderBack(nil) }
+    }
+
+    /// 검사용. 실제 실패와 같은 길로 지어낸 알림 하나를 보내고 끝난다. 누르면 켜져 있는 CI Glance가 이 레포의 Actions 페이지를 열어야 한다.
+    /// `CIGLANCE_DEMO=busy`와 함께 쓴다.
+    private func checkNotification() {
+        guard var run = monitor.items.first(where: { $0.state == .failed })?.run,
+              case let .loaded(jobs) = monitor.details[Monitor.RunKey(run)] else { exit(1) }
+        run.title = L("시험 알림입니다. 누르면 GitHub이 열립니다", "Test notification. Click it to open GitHub")
+        run.url = GitHubLink.url("https://github.com/\(ReleaseFeed.repo)/actions")
+        send([.failed(run, jobs: jobs.filter { !$0.failedSteps.isEmpty })])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            UNUserNotificationCenter.current().getDeliveredNotifications { list in
+                let found = list.contains { $0.request.identifier == "\(run.id)-\(run.attempt)" }
+                print(found ? "알림이 도착했다" : "알림이 도착하지 않았다")
+                exit(found ? 0 : 1)
+            }
+        }
     }
 
     /// PR 검사용. 메뉴 막대에서 펼친 목록이 화면 안에 다 들어오면 0으로, 아니면 1로 끝난다.
