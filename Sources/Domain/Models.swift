@@ -67,7 +67,10 @@ struct Job: Decodable, Equatable, Identifiable {
     var completedAt: Date?
     var steps: [Step]?
 
-    var failedSteps: [Step] { (steps ?? []).filter { RunState.failures.contains($0.conclusion ?? "") } }
+    var isCompleted: Bool { status == "completed" }
+    var state: RunState { RunState(status: status, conclusion: conclusion) }
+    var label: String { conclusion == "skipped" ? L("건너뜀", "Skipped") : state.label }
+    var failedSteps: [Step] { (steps ?? []).filter { RunState.isFailure($0.conclusion) } }
     var duration: TimeInterval? {
         guard let startedAt, let completedAt, conclusion != "skipped" else { return nil }
         return max(0, completedAt.timeIntervalSince(startedAt))
@@ -157,6 +160,23 @@ struct Incident: Decodable, Equatable {
     var components: [Component]?
 
     var hitsActions: Bool { components?.contains { $0.name == "Actions" } ?? false }
+}
+
+/// GitHub이 병합 커밋에 쓰는 첫 줄 「Merge pull request #1 from 조직/브랜치」.
+struct MergeTitle {
+    var number: Int
+    /// 병합한 브랜치. 번호 뒤가 GitHub의 모양과 다르면 nil이다.
+    var source: String?
+
+    init?(_ text: String) {
+        let prefix = "Merge pull request #"
+        guard text.hasPrefix(prefix) else { return nil }
+        let rest = text.dropFirst(prefix.count), digits = rest.prefix(while: \.isNumber)
+        guard let number = Int(digits) else { return nil }
+        self.number = number
+        let parts = rest.dropFirst(digits.count).components(separatedBy: " from ")
+        if parts.count == 2, parts[0].isEmpty, !parts[1].isEmpty { source = parts[1] }
+    }
 }
 
 /// 앱이 여는 주소는 github.com의 https 주소뿐이다.

@@ -45,6 +45,13 @@ final class FakeGitHub: URLProtocol {
         client?.urlProtocolDidFinishLoading(self)
     }
 
+    /// 앞에서 준 것과 같으면 304로 답한다.
+    static func tagged(_ request: URLRequest, _ body: String, headers: [String: String] = [:]) -> Reply {
+        let tag = "\"\(body.hashValue)\""
+        return request.value(forHTTPHeaderField: "If-None-Match") == tag ? Reply(status: 304, headers: headers)
+            : Reply(headers: headers.merging(["ETag": tag]) { $1 }, body: body)
+    }
+
     static func client(_ token: String = "secret-token") -> GitHubClient {
         GitHubClient(token: token, session: GitHubClient.makeSession(protocols: [FakeGitHub.self]))
     }
@@ -52,7 +59,7 @@ final class FakeGitHub: URLProtocol {
 
 func runJSON(_ number: Int, _ conclusion: String?, repo: String = "orchard-api", branch: String = "develop", at date: Date = Date(),
              attempt: Int = 1, event: String = "push", head: String? = nil, sha: String = "f0", workflow: Int = 7, status: String? = nil) -> String {
-    let time = ISO8601DateFormatter().string(from: date)
+    let time = iso(date)
     return """
     {"id":\(number),"run_attempt":\(attempt),"run_number":\(number),"workflow_id":\(workflow),"name":"배포","display_title":"제목","head_branch":"\(branch)","head_sha":"\(sha)",
      "event":"\(event)","status":"\(status ?? (conclusion == nil ? "in_progress" : "completed"))","conclusion":\(conclusion.map { "\"\($0)\"" } ?? "null"),
@@ -122,6 +129,12 @@ func clientTests() async {
     let notAvatar = await AvatarFeed.fetch(URL(string: "https://example.com/u/1")!)
     equal("다른 호스트에는 요청하지 않는다", notAvatar, nil)
 
+    var refused: [APIError?] = []
+    for address in ["https://example.com/a", "http://github.com/a"] {
+        do { _ = try await ReleaseFeed.fetch(URL(string: address)!); refused.append(nil) } catch { refused.append(error as? APIError) }
+    }
+    equal("새 판은 GitHub의 https 주소에서만 받는다", refused, [.denied, .denied])
+
     FakeGitHub.reset { _ in .init(status: 304) }
     var unchanged = false
     do { unchanged = try await client.runs(owner: "maple-works", repo: "orchard-api", etag: "W/\"a\"") == nil } catch {}
@@ -183,6 +196,13 @@ func clientTests() async {
     equal("Retry-After", failure(429, ["Retry-After": "30"]), .limited(until: t0 + 30))
     equal("짧은 시간에 많이 부른 경우", failure(403, [:], "You have exceeded a secondary rate limit"), .limited(until: t0 + 60))
 
+    let errors: [(Error, Monitor.Trouble)] = [
+        (TokenError.ghMissing, .token(.ghMissing)), (APIError.unauthorized, .unauthorized), (APIError.sso(nil), .sso(nil)),
+        (APIError.limited(until: t0), .limited(until: t0)), (APIError.server(502), .server(502)), (APIError.denied, .ownerDenied),
+        (APIError.offline, .offline), (APIError.badData, .offline)
+    ]
+    equal("오류마다 할 일이 다른 문제로 나눈다", errors.map { Monitor.Trouble($0.0) }, errors.map(\.1))
+
     let original = GitHubClient.request("/repos/a/b/actions/jobs/1/logs", token: "secret-token")
     func follow(_ url: String) -> URLRequest? {
         var next = URLRequest(url: URL(string: url)!)
@@ -200,10 +220,8 @@ func clientTests() async {
 @MainActor
 func monitorTests() async {
     print("지켜보기")
-    let suite = "ci-glance-tests"
-    UserDefaults.standard.removePersistentDomain(forName: suite)
-    defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-    let defaults = UserDefaults(suiteName: suite)!
+    let (defaults, clean) = scratchDefaults("monitor")
+    defer { clean() }
     var clock = Date()
     var tokens = 0, runs = [runJSON(1, "success")], mode = FakeGitHub.Reply(), alerts: [String] = []
     /// 경로에 이 글자가 있으면 이 상태로 답한다.
@@ -228,12 +246,10 @@ func monitorTests() async {
             if path.hasSuffix("/jobs") {
                 return .init(body: #"{"jobs":[{"id":1,"name":"deploy","status":"completed","conclusion":"\#(deploy)"}]}"#)
             }
-            let tag = "\"\(body.hashValue)\""
-            return request.value(forHTTPHeaderField: "If-None-Match") == tag ? .init(status: 304, headers: rate) : .init(headers: rate.merging(["ETag": tag]) { $1 }, body: body)
+            return FakeGitHub.tagged(request, body, headers: rate)
         }
     }
-    let monitor = Monitor(defaults: defaults, now: { clock }, token: { _ in tokens += 1; return "secret-token" }, makeClient: FakeGitHub.client)
-    monitor.fetchIncidents = { [] }
+    let monitor = fakeMonitor(defaults, now: { clock }, token: { tokens += 1; return "secret-token" })
     monitor.onAlert = { alerts += $0.map(\.title) }
     equal("고르기 전에는 연결하지 않는다", monitor.glance, .setup)
     monitor.prefs = Prefs(account: "dana", owner: "maple-works", watchReleases: false)
@@ -375,6 +391,9 @@ func monitorTests() async {
     for _ in 0..<5 { await cycle(after: 5) }
     equal("화면에 다 보이지 않아도 지금 상태의 배포를 모두 확인한다", [monitor.glance], [.good])
 
+    func conclusions(_ run: Run) -> [String?] {
+        if case let .loaded(jobs) = monitor.details[.init(run)] { return jobs.map(\.conclusion) } else { return [] }
+    }
     // 펼쳐 둔 실행을 GitHub에서 다시 돌린 경우.
     monitor.isListVisible = true
     deploy = "failure"
@@ -387,8 +406,7 @@ func monitorTests() async {
     runs = [runJSON(15, "success", attempt: 2)]
     await cycle()
     let again = monitor.items[0].run
-    let shown: [String?] = { if case let .loaded(jobs) = monitor.details[.init(again)] { return jobs.map(\.conclusion) } else { return [] } }()
-    equal("다시 돌린 실행에는 새 시도의 잡을 보인다", [again.attempt == 2 ? "2" : "1"] + shown, ["2", "success"])
+    equal("다시 돌린 실행에는 새 시도의 잡을 보인다", ["\(again.attempt)"] + conclusions(again), ["2", "success"])
     // 도는 실행이 있는 레포의 실행 API만 안 되는 경우.
     runs = [runJSON(331, nil)]
     await cycle()
@@ -406,9 +424,7 @@ func monitorTests() async {
     runs = [runJSON(331, "failure")]
     deploy = "failure"
     await cycle()
-    let ended = monitor.items[0].run
-    let final: [String?] = { if case let .loaded(jobs) = monitor.details[.init(ended)] { return jobs.map(\.conclusion) } else { return [] } }()
-    equal("끝난 실행의 잡을 다시 읽는다", final, ["failure"])
+    equal("끝난 실행의 잡을 다시 읽는다", conclusions(monitor.items[0].run), ["failure"])
     monitor.isListVisible = false
 
     tokens = 0
@@ -419,7 +435,7 @@ func monitorTests() async {
     await cycle()
 
     // 서버가 정상인데 레포가 조용해져 간격이 늘어나는 동안.
-    pushed = ISO8601DateFormatter().string(from: clock - 5 * 86_400)
+    pushed = iso(clock - 5 * 86_400)
     runs = [runJSON(335, "success", at: clock - 86_400 + 1200)]
     deploy = "success"
     await cycle()
@@ -469,17 +485,14 @@ func monitorTests() async {
 /// 같은 자료로 30분 동안 확인한 시각을 모두 비교한다. 실제 네트워크와 시계는 쓰지 않는다.
 @MainActor
 func cadenceTests() async {
-    let suite = "ci-glance-cadence-tests"
-    let defaults = UserDefaults(suiteName: suite)!
-    defaults.removePersistentDomain(forName: suite)
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let (defaults, clean) = scratchDefaults("cadence")
+    defer { clean() }
     var clock = t0
     var prefs = Prefs(account: "demo", owner: "sample")
     prefs.deployKeywords = ""
     prefs.watchReleases = false
     prefs.save(defaults)
-    let monitor = Monitor(defaults: defaults, now: { clock }, token: { _ in "demo" }, makeClient: FakeGitHub.client)
-    monitor.fetchIncidents = { [] }
+    let monitor = fakeMonitor(defaults, now: { clock })
     var sent: [String: [Int]] = [:], notices: [Int] = []
     monitor.onAlert = { _ in notices.append(Int(clock.timeIntervalSince(t0))) }
     let active = runJSON(1, nil, repo: "hot", branch: "active", at: t0)

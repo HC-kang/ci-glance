@@ -7,7 +7,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 REPO=HC-kang/ci-glance
-TAG="v$(cat VERSION)"
+VERSION="$(cat VERSION)"
+TAG="v$VERSION"
 export SIGN_IDENTITY="Developer ID Application: Heechan Kang (MVVNA3B434)"
 export NOTARY_PROFILE=ciglance-notary
 fail() { echo "error: $*" >&2; exit 1; }
@@ -16,14 +17,14 @@ fail() { echo "error: $*" >&2; exit 1; }
 git fetch -q origin main --tags
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail "HEAD가 origin/main이 아니다"
 ! git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || fail "$TAG 태그가 이미 있다"
-grep -q "^## \[$(cat VERSION)\]" CHANGELOG.md || fail "CHANGELOG.md에 $(cat VERSION) 절이 없다"
+grep -q "^## \[$VERSION\]" CHANGELOG.md || fail "CHANGELOG.md에 $VERSION 절이 없다"
 security find-identity -v -p codesigning | grep -qF "$SIGN_IDENTITY" || fail "키체인에 $SIGN_IDENTITY가 없다"
 
 scripts/run-tests.sh
 ./build.sh
 scripts/package.sh
 
-notes="$(awk -v v="$(cat VERSION)" '$0 ~ "^## \\[" v "\\]"{f=1;next} /^## \[/{f=0} f' CHANGELOG.md)"
+notes="$(awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]"{f=1;next} /^## \[/{f=0} f' CHANGELOG.md)"
 install="$(sed -e "s|TAG|$TAG|g" -e "s|REPO|$REPO|g" -e "s|CDHASH|$(cat dist/CDHASH)|g" .github/release-install.md)"
 gh release create "$TAG" dist/*.zip dist/*.dmg dist/SHA256SUMS --repo "$REPO" --target "$(git rev-parse HEAD)" \
   --title "$TAG" --notes "$notes"$'\n\n'"$install"

@@ -56,13 +56,13 @@ enum GH {
         guard let gh = find(custom: path) else { throw TokenError.ghMissing }
         guard !account.isEmpty, !account.hasPrefix("-") else { throw TokenError.ghLoggedOut }
         let (status, output) = await run(gh, tokenArguments(account), errors: false)
-        let token = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let token = output.trimmed
         guard status == 0, isToken(token) else { throw TokenError.ghLoggedOut }
         return token
     }
 
     static func isToken(_ text: String) -> Bool {
-        text.count >= 20 && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "_-.".contains($0)) }
+        text.count >= 20 && text.isASCIIName(allowing: "_-.")
     }
 
     /// 출력에는 토큰이 들어 있을 수 있다. 기록하거나 오류 글에 넣으면 안 된다.

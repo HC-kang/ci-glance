@@ -54,8 +54,14 @@ private func installedVersion(_ target: URL) -> String? {
     NSDictionary(contentsOf: target.appendingPathComponent("Contents/Info.plist"))?["CFBundleShortVersionString"] as? String
 }
 
-private func installError(_ body: () throws -> Void) -> UpdateError? {
-    do { try body(); return nil } catch { return error as? UpdateError }
+/// 설치해 보고, 거부하면 그 까닭을 준다. 따로 주지 않은 값은 릴리스와 맞는 값을 쓴다.
+private func install(_ release: (zip: Data, cdhash: String), sha256 sum: String? = nil, cdhash: String? = nil, version: String = "9.0.0",
+                     over target: URL, trust: (Updater.Signature) -> Bool = \.adhoc) -> UpdateError? {
+    do {
+        try Updater.install(zip: release.zip, sha256: sum ?? sha256(release.zip), cdhash: cdhash ?? release.cdhash, version: version,
+                            over: target, trust: trust)
+        return nil
+    } catch { return error as? UpdateError }
 }
 
 @MainActor
@@ -89,31 +95,30 @@ func updateTests() async {
 
     var target = oldApp(in: folder)
     equal("SHA-256이 다르면 바꾸지 않는다",
-          installError { try Updater.install(zip: good.zip, sha256: a, cdhash: good.cdhash, version: "9.0.0", over: target, trust: \.adhoc) }, .badChecksum)
+          install(good, sha256: a, over: target), .badChecksum)
     equal("CDHash가 다르면 바꾸지 않는다",
-          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: hash, version: "9.0.0", over: target, trust: \.adhoc) }, .badSignature)
+          install(good, cdhash: hash, over: target), .badSignature)
     equal("판 번호가 다르면 바꾸지 않는다",
-          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: good.cdhash, version: "9.0.1", over: target, trust: \.adhoc) }, .badVersion)
+          install(good, version: "9.0.1", over: target), .badVersion)
     check("실패한 뒤에도 원래 앱이 그대로다", FileManager.default.fileExists(atPath: target.appendingPathComponent("Contents/old").path))
 
     let other = fakeRelease(in: folder, version: "9.0.0", id: "dev.example.Other")
     equal("번들 ID가 다르면 바꾸지 않는다",
-          installError { try Updater.install(zip: other.zip, sha256: sha256(other.zip), cdhash: other.cdhash, version: "9.0.0", over: target, trust: \.adhoc) },
+          install(other, over: target),
           .badSignature)
     let tampered = fakeRelease(in: folder, version: "9.0.0", tamper: true)
     equal("서명한 뒤 바뀐 앱은 바꾸지 않는다",
-          installError { try Updater.install(zip: tampered.zip, sha256: sha256(tampered.zip), cdhash: tampered.cdhash, version: "9.0.0", over: target, trust: \.adhoc) },
+          install(tampered, over: target),
           .badSignature)
     equal("격리된 위치에서 돌면 바꾸지 않는다",
-          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: good.cdhash, version: "9.0.0",
-                                             over: URL(fileURLWithPath: "/private/var/folders/x/AppTranslocation/y/d/CIGlance.app")) },
+          install(good, over: URL(fileURLWithPath: "/private/var/folders/x/AppTranslocation/y/d/CIGlance.app"), trust: \.developerID),
           .translocated)
 
     equal("0.5.0부터는 ad-hoc 서명을 받지 않는다",
-          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: good.cdhash, version: "9.0.0", over: target) },
+          install(good, over: target, trust: \.developerID),
           .badSignature)
     equal("모두 맞으면 바꾼다",
-          installError { try Updater.install(zip: good.zip, sha256: sha256(good.zip), cdhash: good.cdhash, version: "9.0.0", over: target, trust: \.adhoc) }, nil)
+          install(good, over: target), nil)
     equal("바꾼 앱의 판", installedVersion(target), "9.0.0")
     equal("바꾼 앱의 서명", Updater.signature(target)?.cdhash, good.cdhash)
 
@@ -176,7 +181,7 @@ func updateEdgeTests() async {
     let linkZip = try! Data(contentsOf: zipURL)
     let target = oldApp(in: folder)
     equal("CIGlance.app이 링크면 바꾸지 않는다",
-          installError { try Updater.install(zip: linkZip, sha256: sha256(linkZip), cdhash: good.cdhash, version: "9.0.0", over: target, trust: \.adhoc) },
+          install((linkZip, good.cdhash), over: target),
           .badSignature)
     check("링크를 거부한 뒤에도 원래 앱이 그대로다", FileManager.default.fileExists(atPath: target.appendingPathComponent("Contents/old").path))
 
