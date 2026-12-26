@@ -83,3 +83,8 @@
 - 첫 오류 줄은 알림에 넣지 않는다. 공개 레포의 실패한 잡 9개 중 8개의 첫 주석이 「exit code 1」류였다(조사 에이전트의 확인).
 - 상태 페이지의 장애는 이름이 아니라 `components`에 `Actions`가 있는지로 고른다. 「Disruption with some GitHub services」처럼 이름에 Actions가 없는 장애도 Actions에 닿는다.
 - `Monitor.start()`의 순환은 상태 페이지에도 요청한다. 시험에서는 `fetchIncidents`를 바꿔 네트워크를 쓰지 않게 한다.
+
+## 알림을 눌러도 반응이 없던 문제 (2026-12-25)
+
+- 사용자가 알림을 누르면 사라지기만 한다고 알렸다. 링크는 브라우저에 열렸지만, 같은 순간 usernoted가 이 앱을 앞으로 가져와(`Bringing app … front for response`) 브라우저를 덮었다. 창이 없는 앱이라 아무 일도 없어 보였다. 창이 없는 메뉴 막대 앱이 알림에서 다른 앱을 열 때는 이 앱이 활성화된 뒤에 연다.
+- 원인은 `log show --info`에서 `com.apple.launchservices:open`과 `SLPSetFrontProcess`의 순서로 확인했다.

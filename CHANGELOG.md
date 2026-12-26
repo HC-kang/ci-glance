@@ -2,6 +2,16 @@
 
 판 번호는 `VERSION`을 따른다. `vX.Y.Z` 태그를 올리면 릴리스 zip과 SHA-256 값이 만들어진다.
 
+## [0.8.1]
+
+- 알림을 누르면 GitHub 페이지가 브라우저 앞으로 나온다. 전에는 링크가 열려도 CI Glance가 앞자리를 다시 가져가서, 알림만 사라진 것처럼 보였다.
+- 워크플로 이름과 실행 제목이 같으면 알림에 한 번만 쓴다.
+
+### English
+
+- Clicking a notification now brings the GitHub page to the front. Before, the link opened behind other windows because CI Glance took the focus back.
+- A notification no longer repeats the title when it is the same as the workflow name.
+
 ## [0.8.0]
 
 - 실패 알림에 실패한 잡과 단계 이름을 보인다. 배포가 실패했는지 검사가 실패했는지를 열어 보지 않고 안다. 잡을 10초 안에 읽지 못하면 이름 없이 바로 알린다.
