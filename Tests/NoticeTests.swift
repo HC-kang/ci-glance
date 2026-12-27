@@ -12,6 +12,9 @@ func noticeTests() async {
     func body(_ jobs: [Job]) -> [String] { RunAlert.failed(run, jobs: jobs).body(rule: rule).components(separatedBy: "\n") }
     equal("잡을 모르면 전과 같다", body([]), ["main, 배포", "제목 3"])
     equal("실패한 잡과 단계를 제목 앞에 쓴다", body([job("deploy", step: "npm run deploy")]), ["main, 배포", "실패한 잡: deploy (단계: npm run deploy)", "제목 3"])
+    var named = run
+    named.title = named.workflow
+    equal("워크플로 이름과 제목이 같으면 한 번만 쓴다", RunAlert.failed(named, jobs: [job("deploy")]).body(rule: rule), "main, 배포\n실패한 잡: deploy")
     equal("여럿이면 나머지 수를 쓴다", body([job("lint"), job("test"), job("e2e")])[1], "실패한 잡: lint 외 2개")
     equal("긴 단계 이름은 줄인다", body([job("local", step: String(repeating: "가", count: 80))])[1].count, "실패한 잡: local (단계: )".count + 50)
 

@@ -15,7 +15,8 @@ enum RunAlert: Equatable {
     }
     /// 다시 성공한 실행도 배포 잡은 건너뛰었을 수 있다. 알림은 늦추지 않고, 배포 결과를 모른다고 쓴다.
     func body(rule: DeployRule) -> String {
-        var lines = ["\(run.branch), \(run.workflow)", run.title]
+        // 실행 이름을 따로 정한 워크플로는 이름과 제목이 같게 온다. 같은 글을 두 줄 쓰지 않는다.
+        var lines = ["\(run.branch), \(run.workflow)"] + (run.title == run.workflow ? [] : [run.title])
         // 배너는 앞의 몇 줄만 보인다. 배포가 실패했는지 검사가 실패했는지를 제목보다 먼저 쓴다.
         if case let .failed(_, jobs) = self, let spot = Self.spot(jobs) { lines.insert(spot, at: 1) }
         let text = lines.joined(separator: "\n")

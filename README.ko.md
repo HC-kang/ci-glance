@@ -227,4 +227,10 @@ CIGLANCE_DEMO=busy CIGLANCE_WINDOW=update-check "$d/CIGlance.app/Contents/MacOS/
 
 다시 켠 앱은 데모가 아니라 저장된 설정으로 돈다. 확인한 뒤 PID로 끈다.
 
+알림을 시험하려면 앱을 켜 둔 채 `CIGLANCE_WINDOW=notify-check`로 한 번 더 켠다. 지어낸 실패 알림 하나를 보내고 끝난다. 알림을 누르면 켜 둔 앱이 이 레포의 Actions 페이지를 브라우저 앞으로 열어야 한다.
+
+```bash
+CIGLANCE_DEMO=busy CIGLANCE_WINDOW=notify-check /Applications/CIGlance.app/Contents/MacOS/CIGlance
+```
+
 이 레포에는 회사 이름, 사내 주소, 사람 이름, 실제 로그를 넣으면 안 된다.
