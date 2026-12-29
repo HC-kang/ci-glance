@@ -48,7 +48,8 @@ func boardTests() {
     equal("환경이 둘이고 이름이 달라도 순서가 맞다", ordered(["live", "beta"]), ["beta", "live"])
     equal("환경이 다섯이어도 순서가 맞다", ordered(["live", "canary", "integration", "tokyo", "alpha"]), ["alpha", "integration", "tokyo", "canary", "live"])
     equal("모르는 이름은 번호 순서로 놓는다", ordered(["ring-10", "ring-2", "ring-1"]), ["ring-1", "ring-2", "ring-10"])
-    equal("운영 전 환경을 운영으로 보지 않는다", ["preprod", "pre-prod", "non-prod", "eu-live"].map { environment($0).kind }, [.staging, .staging, .staging, .production])
+    equal("운영 전 환경을 운영으로 보지 않는다", ["preprod", "pre-prod", "non-prod", "pre-prd", "eu-live"].map { environment($0).kind }, [.staging, .staging, .staging, .staging, .production])
+    equal("prd도 운영으로 본다", ordered(["prd", "stage", "dev"]), ["dev", "stage", "prd"])
     equal("낱말의 가운데는 보지 않는다", ["latest", "delivery"].map { environment($0).kind }, [.other, .other])
     func deployment(_ ref: String, _ name: String?) -> Deployment { .init(id: 1, sha: "a", ref: ref, environment: name, createdAt: t0, updatedAt: t0) }
     equal("배포 기록에서 브랜치와 환경의 짝을 모은다", DeployEnvironment.routes([
@@ -94,6 +95,8 @@ func boardTests() {
     var old = item(1, .failed, ["dev"])
     old.isCurrent = false
     equal("뒤의 실행이 덮은 실패는 봐야 할 것이 아니다", EnvironmentBoard([old]).rows.first?.cells[environment("dev")]?.cards.first?.isOpen, false)
+    let covered = EnvironmentBoard([old, item(2, .success, ["dev"], workflow: 2)])
+    equal("뒤의 실행이 덮은 실패도 나머지에 센다", covered.rows.first?.cells[environment("dev")]?.restText, "실패 1")
     let skipped = EnvironmentBoard([item(1, .undeployed, ["dev"]), item(2, .deployPending, ["prod"], branch: "main")])
     equal("배포했는지는 판단하지 않고 Actions의 결과만 보인다", skipped.rows.first.map { row in ["dev", "prod"].compactMap { row.cells[environment($0)]?.cards.first?.state } }, [.success, .success])
     equal("성공으로 보이는 실행은 확인할 것이 없다", skipped.rows.first?.cells[environment("dev")]?.cards.first?.canReview, false)
