@@ -11,13 +11,11 @@ struct MergeNote: Equatable {
     init?(message: String) {
         let lines = message.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard let first = lines.first else { return nil }
-        let prefix = "Merge pull request #"
-        if first.hasPrefix(prefix) {
-            let parts = first.dropFirst(prefix.count).components(separatedBy: " from ")
-            guard parts.count == 2, let number = Int(parts[0]), !parts[1].isEmpty else { return nil }
-            self.number = number
+        if let merge = MergeTitle(first) {
+            guard let from = merge.source else { return nil }
+            number = merge.number
             title = lines.dropFirst().first
-            source = parts[1]
+            source = from
             return
         }
         for prefix in ["Merge branch '", "Merge remote-tracking branch 'origin/"] where first.hasPrefix(prefix) {

@@ -78,10 +78,8 @@ func boardTests() {
 @MainActor
 func environmentTests() async {
     print("실행의 환경")
-    let suite = "ci-glance-environment-tests"
-    let defaults = UserDefaults(suiteName: suite)!
-    defaults.removePersistentDomain(forName: suite)
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let (defaults, clean) = scratchDefaults("environment")
+    defer { clean() }
     var clock = t0
     func serve(_ runs: [String]) {
         FakeGitHub.reset { request in
@@ -102,8 +100,7 @@ func environmentTests() async {
             return .init(body: "{\"workflow_runs\":[\(runs.joined(separator: ","))]}")
         }
     }
-    let monitor = Monitor(defaults: defaults, now: { clock }, token: { _ in "secret-token" }, makeClient: FakeGitHub.client)
-    monitor.fetchIncidents = { [] }
+    let monitor = fakeMonitor(defaults, now: { clock })
     monitor.prefs = Prefs(account: "dana", owner: "maple-works")
     monitor.stop()
     let runs = [runJSON(12, nil, branch: "develop", at: t0), runJSON(11, "success", branch: "stage", at: t0),

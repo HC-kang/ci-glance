@@ -1,5 +1,15 @@
 import Foundation
 
+/// macOS 알림 하나. 누르면 `url`을 연다.
+struct Banner: Equatable {
+    /// 같은 번호의 알림은 앞의 것을 바꾼다.
+    var id: String
+    var title: String
+    var body: String
+    var url: URL?
+    var hasSound = false
+}
+
 enum RunAlert: Equatable {
     /// `jobs`는 실패한 잡이다. 읽지 못했으면 비어 있다.
     case failed(Run, jobs: [Job] = []), recovered(Run)
@@ -26,6 +36,12 @@ enum RunAlert: Equatable {
 }
 
 extension RunAlert {
+    func banner(rule: DeployRule) -> Banner {
+        Banner(id: "\(run.id)-\(run.attempt)", title: title, body: body(rule: rule), url: run.url, hasSound: isFailure)
+    }
+
+    var isFailure: Bool { if case .failed = self { return true } else { return false } }
+
     /// 처음 실패한 잡과 단계. 단계 이름에는 명령 전체가 올 수 있어 줄인다.
     private static func spot(_ jobs: [Job]) -> String? {
         guard let job = jobs.first else { return nil }
@@ -33,6 +49,31 @@ extension RunAlert {
         var text = L("실패한 잡: ", "Failed job: ") + short(job.name)
         if let step = job.failedSteps.first { text += L(" (단계: \(short(step.name)))", " (step: \(short(step.name)))") }
         return jobs.count > 1 ? text + L(" 외 \(jobs.count - 1)개", " and \(jobs.count - 1) more") : text
+    }
+}
+
+extension Gap {
+    /// 정한 날이 지나도록 운영에 배포하지 않았다는 알림.
+    func overdueBanner(days: Int) -> Banner {
+        let what = partial == nil ? landings.last.map { "\($0.label) \($0.title)" } : brief
+        let why = partial == nil
+            ? L("병합한 지 \(days)일이 지났지만 \(environment)에 배포되지 않았습니다.",
+                "Merged " + plural(days, "day") + " ago but not deployed to \(environment).")
+            : L("일부만 배포한 지 \(days)일이 지났습니다.", "Only partly deployed for " + plural(days, "day") + ".")
+        return Banner(id: reviewKey, title: L("운영에 안 나간 변경: \(repo)", "Not in production: \(repo)"),
+                      body: [what, why].compactMap { $0 }.joined(separator: "\n"), url: url)
+    }
+
+    /// 하나뿐이면 제목을, 여럿이면 수를 쓴다.
+    var brief: String {
+        let commits = L("커밋 \(ahead)개", plural(ahead, "commit"))
+        guard let latest = landings.first else {
+            return partial.map { L("안 나간 잡: ", "Missing: ") + $0.jobs.map(\.name).joined(separator: ", ") } ?? commits
+        }
+        if landings.count == 1, !truncated { return "\(latest.label) \(latest.title)" }
+        let pulls = landings.filter { $0.number != nil }.count
+        guard pulls > 0 else { return commits }
+        return L("PR \(pulls)건\(truncated ? " 이상" : "")", "\(pulls)\(truncated ? "+" : "") PR\(pulls == 1 ? "" : "s")") + ", " + commits
     }
 }
 
@@ -49,7 +90,7 @@ struct AlertMemory {
         let since = known[repo] ?? now
         known[repo] = since
         var latest: [Status.Line: Run] = [:]
-        for run in runs where run.conclusion == "success" || RunState.failures.contains(run.conclusion ?? "") {
+        for run in runs where run.conclusion == "success" || RunState.isFailure(run.conclusion) {
             let line = Status.Line(run)
             if let old = latest[line], !Status.isNewer(run, than: old) { continue }
             latest[line] = run
@@ -82,8 +123,12 @@ struct QuietHours: Codable, Equatable {
 
     func contains(_ date: Date, calendar: Calendar = .current) -> Bool {
         guard enabled, start != end else { return false }
-        let parts = calendar.dateComponents([.hour, .minute], from: date)
-        let minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        let minute = Self.minute(of: date, calendar: calendar)
         return start < end ? (start..<end).contains(minute) : minute >= start || minute < end
+    }
+
+    static func minute(of date: Date, calendar: Calendar = .current) -> Int {
+        let parts = calendar.dateComponents([.hour, .minute], from: date)
+        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
     }
 }

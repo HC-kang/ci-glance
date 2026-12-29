@@ -4,11 +4,8 @@ import Foundation
 @MainActor
 func partialTests() async {
     print("일부만 배포한 것과 까닭")
-    let suite = "ci-glance-partial-tests"
-    let defaults = UserDefaults(suiteName: suite)!
-    defaults.removePersistentDomain(forName: suite)
-    defer { defaults.removePersistentDomain(forName: suite) }
-    func iso(_ date: Date) -> String { ISO8601DateFormatter().string(from: date) }
+    let (defaults, clean) = scratchDefaults("partial")
+    defer { clean() }
     let one = "deploy", two = "deploy (server 2)"
     typealias Deploy = (id: Int, sha: String, state: String, run: Int, job: String)
     var clock = t0, pushed = t0, tool = "https://github.com/maple-works/orchard-api/actions/runs", lostJobs = false
@@ -53,8 +50,7 @@ func partialTests() async {
             return .init(body: "{\"workflow_runs\":[\(runs.joined(separator: ","))]}")
         }
     }
-    let monitor = Monitor(defaults: defaults, now: { clock }, token: { _ in "secret-token" }, makeClient: FakeGitHub.client)
-    monitor.fetchIncidents = { [] }
+    let monitor = fakeMonitor(defaults, now: { clock })
     var notices: [String] = []
     monitor.onOverdue = { notices += $0.map(\.id) }
     monitor.prefs = Prefs(account: "dana", owner: "maple-works")
@@ -74,6 +70,8 @@ func partialTests() async {
     equal("새 병합이 없어도 줄이 남고, 실행을 연다", [gap.ahead == 0, gap.ignorable, gap.url?.path == "/maple-works/orchard-api/actions/runs/11", gap.landings.isEmpty],
           [true, false, true, true])
     equal("안 나간 레포로 세지만 새 병합으로는 세지 않는다", [monitor.freshCount, monitor.mergedCount], [1, 0])
+    equal("일부만 나간 것이 늦어진 알림", gap.overdueBanner(days: 1), Banner(id: gap.reviewKey, title: "운영에 안 나간 변경: orchard-api",
+          body: "안 나간 잡: deploy (server 2)\n일부만 배포한 지 1일이 지났습니다.", url: gap.url))
     await cycle()
     equal("바뀐 것이 없으면 잡을 다시 읽지 않는다", FakeGitHub.count("/jobs"), 0)
     clock = t0 + 86_400

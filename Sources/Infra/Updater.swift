@@ -21,6 +21,11 @@ enum Updater {
         return old.lexicographicallyPrecedes(new)
     }
 
+    /// 격리된 채로 연 앱은 읽기 전용 임시 위치에서 돈다.
+    static func isTranslocated(_ app: URL) -> Bool { app.path.contains("/AppTranslocation/") }
+
+    private static func hex(_ bytes: some Sequence<UInt8>) -> String { bytes.map { String(format: "%02x", $0) }.joined() }
+
     /// `SHA256SUMS`에서 파일 하나의 값을 찾는다.
     static func checksum(_ sums: String, file: String) -> String? {
         for line in sums.split(whereSeparator: \.isNewline) {
@@ -73,7 +78,7 @@ enum Updater {
         var requirement: SecRequirement?
         let developerID = SecRequirementCreateWithString(developerIDRequirement(team: team) as CFString, [], &requirement) == errSecSuccess
             && SecStaticCodeCheckValidity(code, strict, requirement) == errSecSuccess
-        return Signature(identifier: identifier, cdhash: unique.map { String(format: "%02x", $0) }.joined(), adhoc: adhoc,
+        return Signature(identifier: identifier, cdhash: hex(unique), adhoc: adhoc,
                          developerID: developerID)
     }
 
@@ -81,10 +86,8 @@ enum Updater {
     /// `trust`는 시험이 ad-hoc으로 서명한 가짜 앱을 쓰려고 둔다.
     static func install(zip: Data, sha256: String, cdhash: String, version: String, over target: URL,
                         trust: (Signature) -> Bool = \.developerID) throws {
-        let digest = SHA256.hash(data: zip).map { String(format: "%02x", $0) }.joined()
-        guard digest == sha256.lowercased() else { throw UpdateError.badChecksum }
-        // 격리된 채로 연 앱은 읽기 전용 임시 위치에서 돈다.
-        guard !target.path.contains("/AppTranslocation/") else { throw UpdateError.translocated }
+        guard hex(SHA256.hash(data: zip)) == sha256.lowercased() else { throw UpdateError.badChecksum }
+        guard !isTranslocated(target) else { throw UpdateError.translocated }
 
         let files = FileManager.default
         let work: URL

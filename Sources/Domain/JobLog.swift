@@ -6,8 +6,8 @@ enum JobLog {
     /// 마지막 `##[error]` 줄에서 잘라 낸다.
     static func tail(_ text: String, from start: Date?, to end: Date?, lines limit: Int = 40) -> String {
         let format = ISO8601DateFormatter()
-        let from = start.map { String(format.string(from: $0).prefix(19)) } ?? ""
-        let to = end.map { String(format.string(from: $0).prefix(19)) } ?? "9"
+        func second(_ date: Date) -> String { String(format.string(from: date).prefix(19)) }
+        let from = start.map(second) ?? "", to = end.map(second) ?? "9"
         var all: [Substring] = [], step: [Substring] = [], inside = false
         for raw in text.split(whereSeparator: \.isNewline) {
             var line = raw.first == "\u{FEFF}" ? raw.dropFirst() : raw

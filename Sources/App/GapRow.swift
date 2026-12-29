@@ -12,50 +12,34 @@ struct GapRow: View {
     var toggle: () -> Void
     var review: () -> Void
     @Environment(\.colorScheme) private var scheme
-    @State private var hovering = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Button(action: toggle) {
-                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
-                        .foregroundColor(Style.secondary).imageScale(.small).frame(width: 18, height: 32).contentShape(Rectangle())
-                }
-                .accessibilityLabel(isOpen ? L("\(gap.repo), 병합한 변경 접기", "\(gap.repo), hide merged changes")
-                                    : L("\(gap.repo), 병합한 변경 펼치기", "\(gap.repo), show merged changes"))
-                Button(action: toggle) { summary }
-                    .accessibilityLabel(spoken)
-                    .accessibilityHint(isOpen ? L("병합한 변경을 접습니다", "Hides the merged changes") : L("병합한 변경을 펼칩니다", "Shows the merged changes"))
-                    .accessibilityActions { Button(reviewLabel, action: review) }
-                Button(action: review) {
-                    Image(systemName: gap.reviewed ? "arrow.uturn.backward" : "eye").font(Style.label).frame(width: 26, height: 26)
-                }
-                .opacity(hovering || selected || isOpen ? 1 : 0.48)
-                .help(reviewLabel + " (⌘K)\n" + L("새로 병합하면 다시 보입니다", "Comes back after the next merge"))
-                .accessibilityLabel("\(gap.repo), \(reviewLabel)")
-            }
-            .buttonStyle(.plain)
-            if isOpen { detail }
+        RowFrame(isOpen: isOpen, selected: selected,
+                 toggleLabel: isOpen ? L("\(gap.repo), 병합한 변경 접기", "\(gap.repo), hide merged changes")
+                     : L("\(gap.repo), 병합한 변경 펼치기", "\(gap.repo), show merged changes"),
+                 toggle: toggle,
+                 review: .init(reviewed: gap.reviewed, subject: gap.repo,
+                               note: "\n" + L("새로 병합하면 다시 보입니다", "Comes back after the next merge"), action: review)) {
+            Button(action: toggle) { summary }
+                .accessibilityLabel(spoken)
+                .accessibilityHint(isOpen ? L("병합한 변경을 접습니다", "Hides the merged changes") : L("병합한 변경을 펼칩니다", "Shows the merged changes"))
+                .accessibilityActions { reviewAction }
+        } detail: {
+            detail.font(Style.detail)
         }
-        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, Style.gap)
-        .background { if hovering { RoundedRectangle(cornerRadius: Style.radius).fill(Style.hover) } }
-        .onHover { hovering = $0 }
-        .contextMenu { Button(reviewLabel, action: review) }
+        .contextMenu { reviewAction }
     }
+
+    private var reviewAction: some View { Button(reviewLabel, action: review) }
 
     private var summary: some View {
         HStack(spacing: 10) {
-            Image(systemName: overdue ? "exclamationmark.circle" : gap.ignorable ? "checkmark.circle" : "arrow.up.circle")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundColor(overdue ? Style.ink(.undeployed, scheme) : gap.ignorable ? Style.ink(.success, scheme) : Style.secondary)
-                .frame(width: 20, height: 20).accessibilityHidden(true)
+            Glyph(symbol: overdue ? "exclamationmark.circle" : gap.ignorable ? "checkmark.circle" : "arrow.up.circle",
+                  color: overdue ? Style.ink(.undeployed, scheme) : gap.ignorable ? Style.ink(.success, scheme) : Style.secondary)
             VStack(alignment: .leading, spacing: Style.tight) {
                 HStack(spacing: 6) {
                     Text(gap.repo).fontWeight(.semibold).lineLimit(1).layoutPriority(1)
-                    Text("\(gap.branch) → \(gap.environment)")
-                        .font(Style.code).foregroundColor(Style.secondary).lineLimit(1).truncationMode(.middle)
-                        .padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(Style.hover, in: RoundedRectangle(cornerRadius: 4))
+                    Tag("\(gap.branch) → \(gap.environment)").lineLimit(1).truncationMode(.middle)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if let latest = gap.landings.first { person(latest) }
@@ -75,13 +59,7 @@ struct GapRow: View {
     }
 
     @ViewBuilder private func person(_ landing: Gap.Landing) -> some View {
-        if let login = landing.login {
-            HStack(spacing: 4) {
-                Avatar(url: landing.avatar).alignmentGuide(.firstTextBaseline) { $0.height * 0.78 }
-                Text(login).fontWeight(.medium).foregroundColor(.primary.opacity(0.75)).lineLimit(1).truncationMode(.tail)
-            }
-            .frame(maxWidth: 120, alignment: .leading).fixedSize()
-        }
+        if let login = landing.login { Person(login: login, avatar: landing.avatar) }
     }
 
     private static let limit = 8
@@ -132,16 +110,12 @@ struct GapRow: View {
             }
             .font(Style.caption).foregroundColor(Style.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Style.gap) {
-                if gap.ahead > 0, let url = gap.url { Button(L("GitHub에서 비교 보기", "Compare on GitHub")) { openLink(url) } }
+                if gap.ahead > 0, let url = gap.url { Button(Wording.compare) { openLink(url) } }
                 Button(gap.reviewed ? reviewLabel : L("이 상태 확인함", "Mark as reviewed"), action: review)
                     .help(L("새로 병합하면 다시 보입니다 (⌘K)", "Comes back after the next merge (⌘K)"))
             }
             .controlSize(.small)
         }
-        .font(Style.detail)
-        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Style.hover, in: RoundedRectangle(cornerRadius: Style.radius))
-        .padding(.leading, 24).padding(.top, 8)
     }
 
     private var reviewLabel: String { Wording.review(gap.reviewed) }
@@ -180,19 +154,5 @@ struct GapRow: View {
         [gap.repo, L("\(gap.branch)에서 \(gap.environment)로 안 나간 변경", "changes on \(gap.branch) not in \(gap.environment)"), stateText, gap.brief,
          L("마지막 배포 \(Format.time(gap.deployedAt))", "last deployed \(Format.time(gap.deployedAt))")]
             .joined(separator: ", ")
-    }
-}
-
-extension Gap {
-    /// 하나뿐이면 제목을, 여럿이면 수를 쓴다.
-    var brief: String {
-        let commits = L("커밋 \(ahead)개", plural(ahead, "commit"))
-        guard let latest = landings.first else {
-            return partial.map { L("안 나간 잡: ", "Missing: ") + $0.jobs.map(\.name).joined(separator: ", ") } ?? commits
-        }
-        if landings.count == 1, !truncated { return "\(latest.label) \(latest.title)" }
-        let pulls = landings.filter { $0.number != nil }.count
-        guard pulls > 0 else { return commits }
-        return L("PR \(pulls)건\(truncated ? " 이상" : "")", "\(pulls)\(truncated ? "+" : "") PR\(pulls == 1 ? "" : "s")") + ", " + commits
     }
 }

@@ -153,7 +153,7 @@ private struct BoardCell: View {
         }
         .buttonStyle(.plain).disabled(run.url == nil).onHover { hovering = $0 }
         .help([run.repo, "\(run.source ?? run.branch) → \(environment.name)", "\(run.workflow): \(run.merge?.title ?? run.title)", run.starterNote,
-               L("GitHub에서 실행 열기", "Open run on GitHub")].compactMap { $0 }.joined(separator: "\n"))
+               Wording.openRun].compactMap { $0 }.joined(separator: "\n"))
         .accessibilityLabel([run.repo, environment.name, item.state.label, run.headline, run.starter].compactMap { $0 }.joined(separator: ", "))
         .accessibilityHint(L("GitHub 실행 페이지를 엽니다", "Opens the run on GitHub"))
     }
