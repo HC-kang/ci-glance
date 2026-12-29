@@ -127,6 +127,30 @@ func boardTests() {
     equal("일곱 개의 끝은 묶음이다", RunList(six + [item(7, .running, [])], expanded: []).rows.last?.id, .group(.active))
 }
 
+func orderTests() {
+    print("보일 환경과 순서")
+    let found = ["dev", "qa", "stage", "prod"]
+    func order(_ setting: String, _ found: [String] = found) -> EnvironmentOrder { .init(found: found, patterns: Prefs.list(setting)) }
+    func rows(_ order: EnvironmentOrder) -> [String] { order.rows.map { ($0.isShown ? "" : "-") + ($0.isFound ? "" : "?") + $0.name } }
+    func edited(_ order: EnvironmentOrder, _ change: (inout EnvironmentOrder) -> Void) -> String { var next = order; change(&next); return next.setting }
+    equal("비어 있으면 모두 자동 순서로 보인다", [rows(order("")), [order("").setting]], [found, [""]])
+    equal("적은 순서로 놓고 나머지는 숨긴 것으로 둔다", rows(order("prod, d*")), ["prod", "dev", "-qa", "-stage"])
+    equal("숨기면 남은 것만 적는다", edited(order("")) { $0.toggle("qa") }, "dev, stage, prod")
+    equal("다시 켜면 끝에 온다", edited(order("prod, dev")) { $0.toggle("stage") }, "prod, dev, stage")
+    equal("옮긴다", [edited(order("")) { $0.move("prod", to: 0) }, edited(order("")) { $0.move("dev", to: 1) }, edited(order("")) { $0.move("dev", to: 99) }],
+          ["prod, dev, qa, stage", "qa, dev, stage, prod", "qa, stage, prod, dev"])
+    equal("자동과 같아지면 비운다", edited(order("qa, dev, stage, prod")) { $0.move("dev", to: 0) }, "")
+    equal("숨긴 것은 옮기지 않는다", edited(order("prod, dev")) { $0.move("qa", to: 0) }, "prod, dev")
+    equal("마지막 하나는 끄지 않는다", edited(order("prod")) { $0.toggle("prod") }, "prod")
+    equal("아직 찾지 못한 환경도 지우지 않는다", [rows(order("live, prod")).description, edited(order("live, prod")) { $0.toggle("dev") }],
+          [["?live", "prod", "-dev", "-qa", "-stage"].description, "live, prod, dev"])
+    equal("찾지 못한 환경은 끄면 빠진다", edited(order("live, prod")) { $0.toggle("?live") }, "prod")
+    equal("대소문자만 다른 이름은 한 줄이다", rows(order("", ["prod", "Prod"])), ["prod"])
+    let odd = ["a*", "ab", "x, y", "[z]"]
+    let kept = edited(order("", odd)) { $0.toggle("ab") }
+    equal("특별한 글자가 든 이름도 그 이름만 찾는다", rows(order(kept, odd)), ["a*", "x, y", "[z]", "-ab"])
+}
+
 /// 가짜 GitHub의 배포 기록에서 실행의 환경을 배우는지 본다.
 @MainActor
 func environmentTests() async {

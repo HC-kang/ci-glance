@@ -40,7 +40,7 @@ codesign -dvvv /Applications/CIGlance.app 2>&1 | grep -E '^(CDHash|TeamIdentifie
 
 ### Updates
 
-The app looks for a new release once a day and shows it at the bottom of the list. Click “Update” to download, verify and restart. You can also check in Settings > GitHub Usage.
+The app looks for a new release once a day and shows it at the bottom of the list. Click “Update” to download, verify and restart. You can also check in Settings > General.
 
 ![Update available](docs/images/en/update.png)
 
@@ -48,7 +48,7 @@ An update is installed only if its SHA-256, Developer ID signature, bundle ID, C
 
 ## Connect
 
-Click the menu bar icon and open Settings.
+Click the menu bar icon and open Settings > Account.
 
 ![Account and organization](docs/images/en/settings.png)
 
@@ -88,7 +88,10 @@ Switch between “List” and “Environments” at the top. “Environments” 
 - Repos with failures come first, then running, waiting and recent ones.
 - Branches are matched to environments from GitHub Deployments. A branch that has deployed to several environments appears in each of them.
 - If a repo has a workflow with a deploy job, its workflows without one (checks, analysis) are left out.
-- Columns are ordered by common names such as `dev`, `qa`, `staging`, `beta`, `prod` and `live`. Unknown names go between development and staging. To choose the columns and their order, fill in “Environments, in order” in Settings. For example, `beta, live` shows just those two.
+- Columns are ordered by common names such as `dev`, `qa`, `staging`, `beta`, `prod` and `live`. Unknown names go between development and staging. To choose the columns and their order, open Settings > Environments, or click the button at the top left of the table. “Edit as text” also takes names such as `beta, live` or `prod*`. Once you change it, environments that appear later show up turned off.
+
+![Environment settings](docs/images/en/settings-environments.png)
+
 - With four or more environments, scroll sideways. The repo names stay in place.
 - The table covers the same days as the list (3 by default). A cell with no run in that time is empty.
 - The table needs “Not in production” to be on, because that is what reads deployments.
@@ -138,7 +141,7 @@ In “Environments”, use the four arrow keys to move between cells and Return 
 - Notifications are sent only for a failure, a recovery, and an overdue production deployment. Problems that exist when the app starts are not sent. A failure notification names the first job and step that failed, when they can be read within 10 seconds.
 - While GitHub reports an incident with Actions, the list shows one line about it. The app reads `www.githubstatus.com` every 5 minutes, without your token.
 
-You can change the job names, branches, environments, paths and days in Settings > Runs & Alerts.
+You can change the job names, branches, environments, paths and days in Settings > Runs and Settings > Environments.
 
 ## Rate limit
 

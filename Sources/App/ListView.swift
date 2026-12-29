@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ListView: View {
     @ObservedObject var monitor: Monitor
-    var openSettings: () -> Void
+    var openSettings: (SettingsPage?) -> Void
     var openLink: (URL) -> Void
     var installUpdate: () -> Void = {}
     @Environment(\.colorScheme) private var scheme
@@ -41,7 +41,8 @@ struct ListView: View {
                 // 검색 결과는 어느 화면에서 찾든 목록으로 보인다.
                 case nil:
                     if showsBoard {
-                        BoardView(monitor: monitor, keysEnabled: !searchFocused, openLink: openLink) { monitor.prefs.hide($0); undoLine = Status.Line($0) }
+                        BoardView(monitor: monitor, keysEnabled: !searchFocused, openLink: openLink, hide: { monitor.prefs.hide($0); undoLine = Status.Line($0) },
+                                  openSettings: { openSettings(.environments) })
                     } else {
                         list(model)
                     }
@@ -148,7 +149,7 @@ struct ListView: View {
             Spacer(minLength: 0)
             if monitor.isChecking { ProgressView().controlSize(.small).accessibilityLabel(L("확인하는 중", "Checking")) }
             if monitor.prefs.isConfigured { iconButton(L("지금 확인", "Check now"), "arrow.clockwise") { monitor.refreshNow() } }
-            iconButton(L("설정", "Settings"), "gearshape", action: openSettings)
+            iconButton(L("설정", "Settings"), "gearshape") { openSettings(nil) }
         }
         .buttonStyle(ToolButton())
         .padding(.horizontal, Style.inset).padding(.vertical, 12)
@@ -192,7 +193,7 @@ struct ListView: View {
 
     private func act(_ action: Notice.Action) {
         switch action {
-        case .settings: openSettings()
+        case .settings: openSettings(.account)
         case .retry: monitor.refreshNow()
         case let .open(url): openLink(url)
         }
@@ -484,7 +485,7 @@ struct ListView: View {
             Spacer()
             emptyHeading("link", L("GitHub Actions 연결", "Connect to GitHub Actions"), color: .accentColor)
             Text(L("설정에서 GitHub 계정을 확인한 뒤 조직을 고르세요.", "Choose your GitHub account and organization in Settings.")).foregroundColor(Style.secondary)
-            Button(L("설정 열기", "Open Settings"), action: openSettings).keyboardShortcut(.defaultAction)
+            Button(L("설정 열기", "Open Settings")) { openSettings(.account) }.keyboardShortcut(.defaultAction)
             Spacer()
         }
         .frame(maxWidth: .infinity)

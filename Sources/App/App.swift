@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let popover = NSPopover()
     private var settings: NSWindow?
+    private let settingsRoute = SettingsRoute()
     private var previews: [NSWindow] = []
     private var hasListPreview = false
     private var shown: Glance?
@@ -90,19 +91,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     private var list: ListView {
-        ListView(monitor: monitor, openSettings: { [weak self] in self?.openSettings() }, openLink: { [weak self] url in
-            if self?.isDemo == true {
-                NSLog("데모에서 실행 열기: %@", url.lastPathComponent)
-                return
-            }
-            self?.popover.performClose(nil)
-            NSWorkspace.shared.open(url)
-        }, installUpdate: { [weak self] in self?.installUpdate() })
+        ListView(monitor: monitor, openSettings: { [weak self] in self?.showSettings($0) }, openLink: { [weak self] in self?.open($0) },
+                 installUpdate: { [weak self] in self?.installUpdate() })
+    }
+
+    private func open(_ url: URL) {
+        if isDemo { return NSLog("데모에서 실행 열기: %@", url.lastPathComponent) }
+        popover.performClose(nil)
+        NSWorkspace.shared.open(url)
     }
 
     private func makeSettingsWindow() -> NSWindow {
-        makeWindow(L("CI Glance 설정", "CI Glance Settings"),
-                   SettingsView(monitor: monitor, isDemo: isDemo, installUpdate: { [weak self] in self?.installUpdate() }))
+        let window = makeWindow(L("CI Glance 설정", "CI Glance Settings"),
+                                SettingsView(monitor: monitor, route: settingsRoute, isDemo: isDemo,
+                                             installUpdate: { [weak self] in self?.installUpdate() }, openLink: { [weak self] in self?.open($0) }))
+        // 옆줄이 창 끝까지 올라가게 한다. 이름은 화면 안의 제목이 대신한다.
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        return window
     }
 
     // MARK: - 업데이트
@@ -207,7 +214,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         previews.removeAll { $0 === window }
     }
 
-    @objc func openSettings() {
+    @objc func openSettings() { showSettings(nil) }
+
+    /// 고른 쪽이 없으면 아직 연결하지 않았을 때는 계정을, 새 판이 있을 때는 업데이트를, 나머지는 앞서 본 쪽을 연다.
+    private func showSettings(_ page: SettingsPage?) {
+        if let page { settingsRoute.page = page }
+        else if !monitor.prefs.isConfigured { settingsRoute.page = .account }
+        else if monitor.update.isNotice { settingsRoute.page = .general }
         popover.performClose(nil)
         let window = settings ?? makeSettingsWindow()
         settings = window
@@ -238,7 +251,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if names.contains("update-check") { checkUpdateInstall() }
         if names.contains("notify-check") { checkNotification() }
         if hasListPreview { previews.append(makeWindow(L("CI Glance 목록", "CI Glance List"), list)) }
-        if names.contains("settings") { previews.append(makeSettingsWindow()) }
+        // `settings-environments`처럼 쓰면 그 쪽을 연다.
+        if let name = names.first(where: { $0.hasPrefix("settings") }) {
+            settingsRoute.page = SettingsPage(rawValue: String(name.dropFirst("settings-".count))) ?? (monitor.prefs.isConfigured ? .general : .account)
+            previews.append(makeSettingsWindow())
+        }
         monitor.isListVisible = hasListPreview
         previews.forEach { $0.orderBack(nil) }
     }
