@@ -93,7 +93,9 @@ enum Status {
         var isActive: Bool { state.rank == 1 }
         var canReview: Bool { isCurrent && (state == .failed || state == .undeployed) }
         var reviewed = false
-        /// 이 실행이 배포하는 환경. 배포하지 않거나 모르면 비어 있다.
+        /// GitHub Actions가 알려 준 결과 그대로. 배포 잡을 건너뛰었는지는 보지 않는다.
+        var result: RunState { RunState(status: run.status, conclusion: run.conclusion) }
+        /// 이 실행의 브랜치와 짝지은 환경. 묶는 이름표일 뿐이고, 짝이 없으면 비어 있다.
         var environments: [DeployEnvironment] = []
         var needsAttention: Bool { !reviewed && (isActive || isCurrent && state.rank < 3) }
     }

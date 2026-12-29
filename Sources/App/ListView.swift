@@ -14,6 +14,7 @@ struct ListView: View {
     @State private var shortcuts = false
     @FocusState private var searchFocused: Bool
     private var filtering: Bool { !query.trimmed.isEmpty }
+    private var showsBoard: Bool { monitor.prefs.showsBoard && !filtering }
 
     @State private var undoLine: Status.Line?
     enum Picking { case repos, branches, hidden, reviewed }
@@ -38,7 +39,12 @@ struct ListView: View {
                 case .hidden: hiddenList
                 case .reviewed: reviewedList
                 // 검색 결과는 어느 화면에서 찾든 목록으로 보인다.
-                case nil: if monitor.prefs.showsBoard && !filtering { BoardView(monitor: monitor, openLink: openLink) } else { list(model) }
+                case nil:
+                    if showsBoard {
+                        BoardView(monitor: monitor, keysEnabled: !searchFocused, openLink: openLink) { monitor.prefs.hide($0); undoLine = Status.Line($0) }
+                    } else {
+                        list(model)
+                    }
                 }
             } else {
                 welcome
@@ -226,7 +232,7 @@ struct ListView: View {
     private var filters: some View {
         HStack(spacing: Style.gap) {
             Picker(L("보기", "View"), selection: $monitor.prefs.showsBoard) {
-                Text(L("전체", "All")).tag(false)
+                Text(L("목록", "List")).tag(false)
                 Text(L("환경별", "Environments")).tag(true)
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize().padding(.horizontal, Style.gap)
@@ -612,7 +618,8 @@ struct ListView: View {
     @ViewBuilder private func footer(hasItems: Bool) -> some View {
         if shortcuts && picking == nil && hasItems {
             VStack(alignment: .leading, spacing: Style.tight) {
-                Text(L("↑↓ 이동    Space 펼치기 또는 접기    Return 열기", "↑↓ Move    Space Expand or collapse    Return Open"))
+                Text(showsBoard ? L("↑↓←→ 이동    Return 열기", "↑↓←→ Move    Return Open")
+                    : L("↑↓ 이동    Space 펼치기 또는 접기    Return 열기", "↑↓ Move    Space Expand or collapse    Return Open"))
                 Text(L("⌘F 검색    ⌘K 확인함    ⇧⌘K 안 보기    ⌘Z 되돌리기", "⌘F Search    ⌘K Reviewed    ⇧⌘K Hide    ⌘Z Undo"))
             }
             .font(Style.detail).frame(maxWidth: .infinity, alignment: .leading)

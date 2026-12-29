@@ -181,7 +181,18 @@ final class Monitor: ObservableObject {
 
     private struct Workflow: Hashable { var repo: String, id: Int }
 
-    /// 브랜치가 배포하던 환경을 실행에 붙인다. 배포 잡이 없는 워크플로(검사, 분석)는 같은 브랜치에서 돌아도 배포가 아니다.
+    /// 배포 기록에서 찾은 환경의 이름. 자동으로 놓는 순서다.
+    var environmentNames: [String] {
+        guard prefs.watchReleases else { return [] }
+        let production = Prefs.list(prefs.releaseEnvironments)
+        return Set(picked.flatMap { releases[$0.repo.name]?.routes.values.flatMap { $0 } ?? [] })
+            .map { DeployEnvironment($0, production: production) }.sorted().map(\.name)
+    }
+
+    var board: EnvironmentBoard { EnvironmentBoard(items, shown: Prefs.list(prefs.boardEnvironments)) }
+
+    /// 브랜치와 짝지은 환경을 실행에 붙인다. 같은 레포에 배포 잡이 있는 워크플로가 따로 있으면, 없는 워크플로(검사, 분석)에는 붙이지 않는다.
+    /// 배포 잡의 이름을 알 수 없는 레포에서는 브랜치만 보고 모두 붙인다.
     private func withEnvironments(_ runs: [Run]) -> (Status.Item) -> Status.Item {
         guard prefs.watchReleases else { return { $0 } }
         let rule = prefs.deployRule, production = Prefs.list(prefs.releaseEnvironments), releases = releases
@@ -193,10 +204,11 @@ final class Monitor: ObservableObject {
                 deploys[workflow] = deploys[workflow] == true || !rule.deployJobs(jobs).isEmpty
             }
         }
+        let named = Set(deploys.filter(\.value).keys.map(\.repo))
         return { item in
             var item = item
             let run = item.run
-            guard !run.isPullRequest, deploys[Workflow(repo: run.repo, id: run.workflowID)] != false,
+            guard !run.isPullRequest, !named.contains(run.repo) || deploys[Workflow(repo: run.repo, id: run.workflowID)] != false,
                   let names = releases[run.repo]?.routes[run.branch] else { return item }
             item.environments = names.map { DeployEnvironment($0, production: production) }.sorted()
             return item

@@ -15,6 +15,8 @@ struct Prefs: Codable, Equatable {
     var windowDays = 3
     /// 목록 대신 환경별 표를 보일지. 창을 닫아도 남는다.
     var showsBoard = false
+    /// 표에 보일 환경을 순서대로 적은 것. 비어 있으면 모두 자동으로 놓는다.
+    var boardEnvironments = ""
     var deployKeywords = "deploy"
     var manualBranches = "main, master"
     /// 병합했지만 운영에 배포하지 않은 변경을 레포마다 보일지.

@@ -44,8 +44,8 @@ struct RunList {
         }
     }
 
-    var activeStart: Key?
     var attentionStart: Key?
+    var activeStart: Key?
     var recentStart: Key?
     var gapStart: Key?
     let omitted: Int
@@ -93,20 +93,20 @@ struct RunList {
         let attention = items.prefix(while: \.needsAttention)
         let history = Self.visible(items, limit: limit).dropFirst(attention.count)
         omitted = items.count - attention.count - history.count
-        // 도는 것은 끝나기 전에만 쓸모가 있어 맨 위에 펼쳐 둔다. 많으면 다섯 개만 보여 실패가 밀려나지 않게 한다.
-        let active = Self.running(attention.filter(\.isActive))
-        rows = active.prefix(5).map(Row.run)
-        append(active.dropFirst(5).map(Row.run), group: .active, expanded: expanded)
-        activeStart = rows.first?.id
-        let firstPriority = rows.count
         let priority = attention.filter { !$0.isActive }
-        rows += priority.prefix(5).map(Row.run)
+        rows = priority.prefix(5).map(Row.run)
         let rest = Array(priority.dropFirst(5))
         moreStates = [RunState.failed, .undeployed, .waiting].filter { state in
             rest.contains { $0.state == state }
         }
         append(rest.map(Row.run), group: .more, expanded: expanded)
-        if rows.count > firstPriority { attentionStart = rows[firstPriority].id }
+        attentionStart = rows.first?.id
+        // 도는 것은 끝나기 전에만 쓸모가 있어 펼쳐 둔다. 많으면 다섯 개만 보여 아래가 밀려나지 않게 한다.
+        let firstActive = rows.count
+        let active = attention.filter { $0.state == .running } + attention.filter { $0.state == .queued }
+        rows += active.prefix(5).map(Row.run)
+        append(active.dropFirst(5).map(Row.run), group: .active, expanded: expanded)
+        if rows.count > firstActive { activeStart = rows[firstActive].id }
         let firstGap = rows.count
         let open = gaps.filter { !$0.reviewed }
         let needed = open.filter { !$0.ignorable }
@@ -123,14 +123,6 @@ struct RunList {
             rows += history.map(Row.run)
         }
         if !history.isEmpty { recentStart = rows[firstRecent].id }
-    }
-
-    /// 도는 것, 차례를 기다리는 것 순으로 놓고, 그 안에서는 운영에 나가는 것이 먼저 온다.
-    private static func running(_ items: [Status.Item]) -> [Status.Item] {
-        func order(_ item: Status.Item) -> Int {
-            (item.state == .running ? 0 : 10) - (item.environments.last?.kind.rawValue ?? -1)
-        }
-        return items.enumerated().sorted { (order($0.element), $0.offset) < (order($1.element), $1.offset) }.map(\.element)
     }
 
     private mutating func append(_ items: [Row], group: Group, expanded: Set<Group>) {

@@ -26,7 +26,7 @@ struct RunRow: View, Equatable {
                  review: item.canReview ? .init(reviewed: item.reviewed, subject: "\(run.repo), \(run.branch)", action: review) : nil,
                  tint: isBrief ? Style.ink(.running, scheme).opacity(0.08) : nil) {
             Button { run.url.map(openLink) } label: { summary }
-                .help(["\(run.repo) / \(run.branch)", "\(run.workflow): \(run.merge?.title ?? run.title)", run.starterNote, Wording.openRun]
+                .help(["\(run.repo) / \(run.routeText)", "\(run.workflow): \(run.merge?.title ?? run.title)", run.starterNote, Wording.openRun]
                     .compactMap { $0 }.joined(separator: "\n")).disabled(run.url == nil)
                 .accessibilityLabel(spoken)
                 .accessibilityHint(L("GitHub 실행 페이지를 엽니다", "Opens the run on GitHub"))
@@ -46,7 +46,7 @@ struct RunRow: View, Equatable {
         Button(Wording.hide, action: hide)
     }
 
-    /// 도는 동안에는 어느 브랜치가 어디로 가는지만 한 줄로 보인다. 펼치면 다른 줄과 같다.
+    /// 도는 동안에는 어느 브랜치에서 누가 돌렸는지만 한 줄로 보인다. 펼치면 다른 줄과 같다.
     private var isBrief: Bool { item.isActive && !isOpen }
 
     @ViewBuilder private var summary: some View {
@@ -56,9 +56,10 @@ struct RunRow: View, Equatable {
     private var brief: some View {
         HStack(spacing: 10) {
             StatusGlyph(state: item.state)
-            Text(run.repo).fontWeight(.semibold).lineLimit(1).truncationMode(.middle).frame(width: 128, alignment: .leading)
-            route.frame(maxWidth: .infinity, alignment: .leading)
-            starter.font(Style.detail).foregroundColor(Style.secondary).frame(width: 122, alignment: .leading)
+            Text(run.repo).fontWeight(.semibold).lineLimit(1).truncationMode(.middle).frame(width: 118, alignment: .leading)
+            Route(run: run).frame(maxWidth: .infinity, alignment: .leading)
+            environments
+            starter.font(Style.detail).foregroundColor(Style.secondary).frame(width: 100, alignment: .leading)
             Group {
                 if item.state == .running, !lost {
                     duration.fontWeight(.semibold).foregroundColor(Style.ink(.running, scheme))
@@ -84,7 +85,8 @@ struct RunRow: View, Equatable {
                 }
                 HStack(spacing: 6) {
                     Text(run.repo).fontWeight(.medium).foregroundColor(.primary.opacity(0.75)).lineLimit(1).layoutPriority(1)
-                    route
+                    Route(run: run)
+                    environments.padding(.leading, 4)
                     Spacer(minLength: 0)
                     Text(time).font(Style.caption).monospacedDigit().fixedSize()
                 }
@@ -108,14 +110,10 @@ struct RunRow: View, Equatable {
         if let starter = run.starter { Person(login: starter, avatar: run.avatar) }
     }
 
-    /// 배포하는 실행은 병합한 브랜치와 환경을, 나머지는 실행이 돈 브랜치를 보인다.
-    private var route: some View {
-        HStack(spacing: 6) {
-            Tag(item.environments.isEmpty ? run.branch : run.source ?? run.branch).lineLimit(1).truncationMode(.middle)
-            if !item.environments.isEmpty {
-                Image(systemName: "arrow.right").font(.system(size: 10, weight: .semibold)).foregroundColor(Style.secondary)
-                ForEach(item.environments, id: \.self) { EnvironmentBadge(environment: $0) }
-            }
+    /// 브랜치와 화살표로 잇지 않고 따로 둔다. 이으면 배포가 끝난 것처럼 읽힌다.
+    @ViewBuilder private var environments: some View {
+        if !item.environments.isEmpty {
+            HStack(spacing: 4) { ForEach(item.environments, id: \.self) { EnvironmentBadge(environment: $0) } }
         }
     }
 
@@ -135,7 +133,7 @@ struct RunRow: View, Equatable {
     }
 
     private var spoken: String {
-        [stateText, run.headline, run.repo, run.branch, item.environments.isEmpty ? nil : L("배포 환경 ", "deploys to ") + item.environments.map(\.name).joined(separator: ", "), run.workflow, run.starterNote, time, run.duration.map(Format.duration)]
+        [stateText, run.headline, run.repo, run.routeText, item.environments.isEmpty ? nil : L("환경 ", "environment ") + item.environments.map(\.name).joined(separator: ", "), run.workflow, run.starterNote, time, run.duration.map(Format.duration)]
             .compactMap { $0 }.joined(separator: ", ")
     }
 }

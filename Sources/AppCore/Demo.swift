@@ -134,16 +134,18 @@ struct Demo {
         case "running", "environments":
             prefs.showsBoard = name == "environments"
             let deploy = L("배포", "Deploy"), login = L("로그인 화면을 새로 만든다", "Rebuild the sign-in screen")
-            func ship(_ repo: String, _ branch: String, _ title: String, _ status: String = "completed", ago: Double, by: String, from: String) {
+            func ship(_ repo: String, _ branch: String, _ title: String, _ status: String = "completed", ago: Double, by: String, from: String,
+                      workflow: String? = nil, failed: Bool = false) {
                 let done = status == "completed"
-                add(repo, branch, deploy, title, status, done ? "success" : nil, ago: ago, took: 214, by: by, from: from,
-                    jobs: [job("build", done ? "success" : nil, 120), job("deploy", done ? "success" : nil, 80)])
+                add(repo, branch, workflow ?? deploy, title, status, done ? failed ? "failure" : "success" : nil, ago: ago, took: 214, by: by, from: from,
+                    jobs: [job("build", done ? "success" : nil, 120), job("deploy", done ? failed ? "failure" : "success" : nil, 80)])
             }
             ship("orchard-api", "develop", L("가격을 한곳에서 계산한다", "Compute prices in one place"), "queued", ago: 1, by: "demo-ci", from: "feature/price")
             ship("orchard-api", "develop", L("쿠폰 기한을 늘린다", "Extend coupon expiry"), "in_progress", ago: 4, by: "demo-user", from: "feature/coupon-expiry")
             ship("orchard-api", "stage", L("쿠폰 기능을 합친다", "Merge the coupon feature"), ago: 51, by: "demo-ci", from: "feature/coupon")
             ship("tide-web", "main", login, "in_progress", ago: 6, by: "demo-user", from: "feature/sign-in")
-            ship("tide-web", "stage", login, ago: 34, by: "demo-user", from: "feature/sign-in")
+            ship("tide-web", "stage", login, ago: 34, by: "demo-user", from: "develop")
+            ship("tide-web", "stage", login, ago: 35, by: "demo-user", from: "develop", workflow: L("워커 배포", "Deploy worker"), failed: true)
             ship("lantern-app", "stage", L("지도를 미리 받는다", "Preload the map"), "in_progress", ago: 2, by: "demo-bot", from: "feature/map-preload")
             ship("lantern-app", "main", L("지도 연결이 끊기면 다시 잇는다", "Reconnect the map when it drops"), ago: 1300, by: "demo-bot", from: "fix/map-reconnect")
             ship("harbor-docs", "stage", L("설치 안내를 고친다", "Fix the install guide"), ago: 320, by: "demo-ci", from: "docs/install")
@@ -159,8 +161,8 @@ struct Demo {
             lastContact = nil
         default: break
         }
-        // 데모의 레포는 모두 같은 브랜치에서 배포한다.
-        for name in watched.keys {
+        // 배포하지 않는 밤 작업을 빼면 데모의 레포는 모두 같은 브랜치에서 배포한다.
+        for name in watched.keys where name != "pebble-batch" {
             releases[name, default: ReleaseState(environments: ["dev", "stage", "prod"])].routes = ["develop": ["dev"], "stage": ["stage"], "main": ["prod"]]
         }
     }

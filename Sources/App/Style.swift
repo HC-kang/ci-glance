@@ -72,6 +72,9 @@ enum Wording {
     static var hide: String { L("계속 안 보기", "Always hide") }
     static var openRun: String { L("GitHub에서 실행 열기", "Open run on GitHub") }
     static var compare: String { L("GitHub에서 비교 보기", "Compare on GitHub") }
+    static func environment(_ name: String) -> String {
+        L("\(name)에 배포한 적이 있는 브랜치입니다. 이 실행이 배포를 끝냈다는 뜻은 아닙니다.", "This branch has deployed to \(name) before. It doesn't mean this run finished a deployment.")
+    }
     static func review(_ reviewed: Bool) -> String {
         reviewed ? L("확인함 되돌리기", "Undo reviewed") : L("확인함으로 표시", "Mark as reviewed")
     }

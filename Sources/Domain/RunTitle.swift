@@ -34,6 +34,13 @@ extension Run {
         return merge.number != nil && merge.source.hasPrefix(owner) ? String(merge.source.dropFirst(owner.count)) : merge.source
     }
 
+    /// 병합한 브랜치와 실행이 돈 브랜치. 병합이 아니면 `from`이 없다.
+    var route: (from: String?, to: String) { (source == branch ? nil : source, branch) }
+    var routeText: String { [route.from, route.to].compactMap { $0 }.joined(separator: " → ") }
+
+    /// 널리 쓰는 갈래(Conventional Commits)만 적는다. `payments: `처럼 팀이 정한 앞말은 제목의 일부다.
+    private static let prefix = #"(?i)^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]*\))?!?: +"#
+
     /// 무엇을 바꾼 실행인가. `feat(api): `처럼 앞에 붙는 갈래는 좁은 줄에서 제목을 가리므로 뺀다.
     var headline: String {
         let text: String
@@ -44,7 +51,7 @@ extension Run {
         } else {
             text = shortTitle
         }
-        let bare = text.replacingOccurrences(of: #"^[a-z]+(\([^)]*\))?!?: +"#, with: "", options: .regularExpression)
+        let bare = text.replacingOccurrences(of: Self.prefix, with: "", options: .regularExpression)
         return bare.isEmpty ? workflow : bare
     }
 
