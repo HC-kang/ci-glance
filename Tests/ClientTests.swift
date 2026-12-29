@@ -449,7 +449,7 @@ func monitorTests() async {
     pushed = "2027-01-05T00:00:00Z"
 
     alerts = []
-    monitor.prefs.quiet = QuietHours(enabled: true, start: 0, end: 1439)
+    monitor.prefs.quiet = QuietHours(enabled: true, start: 0, end: 1440)  // 시계가 하루 중 언제여도 걸리게 한다
     runs = [runJSON(341, "failure")]
     await cycle()
     equal("알림을 끄는 시간대에는 보내지 않는다", alerts, [])

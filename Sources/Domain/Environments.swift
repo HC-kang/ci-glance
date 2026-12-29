@@ -16,11 +16,11 @@ struct DeployEnvironment: Hashable, Comparable {
         func has(_ prefixes: [String]) -> Bool { words.contains { word in prefixes.contains { word.hasPrefix($0) } } }
         if Glob.matches(name, production) {
             kind = .production
-        } else if has(["stag", "stg", "uat", "beta", "canary"]) || ["preprod", "nonprod"].contains(where: joined.contains) {
+        } else if has(["stag", "stg", "uat", "beta", "canary"]) || ["preprod", "nonprod", "preprd", "nonprd"].contains(where: joined.contains) {
             kind = .staging
         } else if has(["dev", "test", "qa", "alpha", "sandbox", "integration"]) {
             kind = .development
-        } else if has(["prod", "live"]) {
+        } else if has(["prod", "prd", "live"]) {
             kind = .production
         } else {
             kind = .other
@@ -67,9 +67,13 @@ struct EnvironmentBoard {
         var rest: [Card]
 
         var restText: String {
-            let states: [RunState] = [.success, .cancelled, .skipped]
-            return Term.counts(states.map { state in (state.label, rest.filter { $0.state == state }.count) }
-                + [(Term.reviewed, rest.filter { $0.item.reviewed && $0.state == .failed }.count)])
+            // 거른 목록에는 뒤의 실행이 이미 덮은 실패나 승인 대기도 나머지에 남는다.
+            let states: [RunState] = [.failed, .waiting, .success, .cancelled, .skipped]
+            let seen = rest.filter { $0.item.reviewed && $0.state == .failed }.count
+            var counts = states.map { state in (label: state.label, count: rest.filter { $0.state == state }.count) }
+            counts[0].count -= seen
+            counts.append((label: Term.reviewed, count: seen))
+            return Term.counts(counts)
         }
     }
     struct Row: Identifiable {
