@@ -37,11 +37,14 @@ struct BoardView: View {
     let keysEnabled: Bool
     var openLink: (URL) -> Void
     var hide: (Run) -> Void
+    var openSettings: () -> Void
     @Environment(\.colorScheme) private var scheme
     @State private var selection: EnvironmentBoard.Key?
     /// 옆으로 민 거리. 레포의 이름을 왼쪽에 붙잡아 두는 데 쓴다.
     @State private var scrolled: CGFloat = 0
 
+    /// 옆으로 밀지 않고 보이는 환경의 수. 창의 폭과 아래의 값이 정한다.
+    static let fitting = 3
     private static let repoWidth: CGFloat = 126, cellWidth: CGFloat = 162, spacing: CGFloat = 6
     private static let space = "board"
 
@@ -93,6 +96,9 @@ struct BoardView: View {
             Image(systemName: "square.grid.3x2").font(Style.emptySymbol).foregroundColor(Style.secondary).accessibilityHidden(true)
             Text(L("환경과 짝지은 실행이 없습니다", "No runs matched to an environment")).font(Style.heading)
             Text(emptyNote).font(Style.detail).foregroundColor(Style.secondary).multilineTextAlignment(.center)
+            if !monitor.prefs.watchReleases || !Prefs.list(monitor.prefs.boardEnvironments).isEmpty {
+                Button(L("환경 설정 열기", "Open environment settings"), action: openSettings)
+            }
             Spacer()
         }
         .padding(.horizontal, 40).frame(maxWidth: .infinity)
@@ -110,7 +116,14 @@ struct BoardView: View {
 
     private func header(_ board: EnvironmentBoard) -> some View {
         HStack(spacing: Self.spacing) {
-            pinned(Text(L("레포", "Repo")), Color(nsColor: .windowBackgroundColor))
+            pinned(HStack(spacing: 0) {
+                Text(L("레포", "Repo"))
+                Spacer()
+                Button(action: openSettings) {
+                    Image(systemName: "slider.horizontal.3").frame(width: 24, height: 18).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help(L("보일 환경 고르기", "Choose environments")).accessibilityLabel(L("보일 환경 고르기", "Choose environments"))
+            }, Color(nsColor: .windowBackgroundColor))
             ForEach(board.columns) { column in
                 HStack(spacing: 6) {
                     EnvironmentBadge(environment: column.environment)

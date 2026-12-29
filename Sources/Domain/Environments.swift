@@ -175,3 +175,70 @@ struct EnvironmentBoard {
         }
     }
 }
+
+/// 설정의 「보일 환경과 순서」를 한 줄씩 켜고 끄고 옮긴다. 저장하는 값은 쉼표로 나눈 글 그대로다.
+struct EnvironmentOrder: Equatable {
+    struct Row: Identifiable, Equatable {
+        /// 환경의 이름. `isFound`가 아니면 아직 어느 환경과도 맞지 않는 글이다.
+        var name: String
+        var isShown: Bool
+        var isFound: Bool
+        var id: String { (isFound ? "" : "?") + name.lowercased() }
+    }
+
+    /// 보이는 것이 순서대로 먼저 온다.
+    private(set) var rows: [Row] = []
+    private let automatic: [Row]
+    var shownCount: Int { rows.filter(\.isShown).count }
+
+    /// `found`는 자동으로 놓는 순서다.
+    init(found: [String], patterns: [String]) {
+        // 설정은 대소문자를 가리지 않으므로 `Prod`와 `prod`를 한 줄로 본다.
+        var known: Set<String> = []
+        automatic = found.filter { known.insert($0.lowercased()).inserted }.map { Row(name: $0, isShown: true, isFound: true) }
+        guard !patterns.isEmpty else { rows = automatic; return }
+        var left = automatic
+        for pattern in patterns {
+            let matched = automatic.filter { Glob.matches($0.name, [pattern]) }
+            if matched.isEmpty {
+                let row = Row(name: pattern, isShown: true, isFound: false)
+                if !rows.contains(where: { $0.id == row.id }) { rows.append(row) }
+            }
+            rows += left.filter(matched.contains)
+            left.removeAll(where: matched.contains)
+        }
+        rows += left.map { Row(name: $0.name, isShown: false, isFound: true) }
+    }
+
+    /// 모두 자동 순서로 보이면 빈 글이다. 그래야 나중에 생긴 환경도 보인다.
+    var setting: String {
+        let shown = rows.filter(\.isShown)
+        return shown == automatic ? "" : shown.map { $0.isFound ? Self.literal($0.name) : $0.name }.joined(separator: ", ")
+    }
+
+    /// 이름에 든 `*` 같은 글자를 글자 그대로 찾게 한다. 쉼표는 나누는 글자라서 아무 글자로 바꾼다.
+    private static func literal(_ name: String) -> String {
+        name.map { ch in ch == "," ? "?" : "\\*?[".contains(ch) ? "\\\(ch)" : String(ch) }.joined()
+    }
+
+    /// 마지막 하나는 끄지 않는다. 빈 글은 「모두 보이기」라서 뜻이 반대로 바뀐다.
+    func canToggle(_ id: String) -> Bool {
+        guard let row = rows.first(where: { $0.id == id }) else { return false }
+        return !row.isShown || shownCount > 1
+    }
+
+    mutating func toggle(_ id: String) {
+        guard canToggle(id), let index = rows.firstIndex(where: { $0.id == id }) else { return }
+        var row = rows.remove(at: index)
+        row.isShown.toggle()
+        // 켠 것은 보이는 것의 끝에, 끈 것은 숨긴 것의 처음에 온다.
+        if row.isShown || row.isFound { rows.insert(row, at: shownCount) }
+    }
+
+    /// 보이는 것끼리만 자리를 바꾼다.
+    mutating func move(_ id: String, to target: Int) {
+        guard let index = rows.firstIndex(where: { $0.id == id }), rows[index].isShown else { return }
+        let row = rows.remove(at: index)
+        rows.insert(row, at: min(max(0, target), shownCount))
+    }
+}

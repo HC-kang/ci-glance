@@ -10,6 +10,7 @@ struct TestMain {
         runListTests()
         titleTests()
         boardTests()
+        orderTests()
         priorityTests()
         reviewTests()
         hiddenTests()

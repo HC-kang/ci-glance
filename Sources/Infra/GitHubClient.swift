@@ -302,6 +302,8 @@ enum ReleaseFeed {
         enum CodingKeys: String, CodingKey { case tag = "tag_name", notes = "body", assets }
 
         var version: String { tag.hasPrefix("v") ? String(tag.dropFirst()) : tag }
+        /// 바뀐 것을 적은 쪽.
+        var page: URL? { GitHubLink.url("https://github.com/\(ReleaseFeed.repo)/releases/tag/\(tag)") }
         func asset(_ name: String) -> URL? { assets.first { $0.name == name }?.url }
     }
 

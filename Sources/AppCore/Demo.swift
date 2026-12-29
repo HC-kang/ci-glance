@@ -13,7 +13,7 @@ struct Demo {
     var lastContact: Date? = Date()
     var trouble: Monitor.Trouble?
     var incident: Incident?
-    var update = Monitor.Update.none
+    var update = Monitor.Update.upToDate
     var usage = GitHubClient.Usage(sent: 412, counted: 37, rate: .init(limit: 5000, remaining: 4870, reset: Date() + 2400))
 
     static let log = """
@@ -162,8 +162,11 @@ struct Demo {
         default: break
         }
         // 배포하지 않는 밤 작업을 빼면 데모의 레포는 모두 같은 브랜치에서 배포한다.
-        for name in watched.keys where name != "pebble-batch" {
-            releases[name, default: ReleaseState(environments: ["dev", "stage", "prod"])].routes = ["develop": ["dev"], "stage": ["stage"], "main": ["prod"]]
+        var routes = ["develop": ["dev"], "stage": ["stage"], "main": ["prod"]]
+        // 한 화면에 다 들어가지 않는 환경 설정을 본다.
+        if name == "crowded" { routes["develop"] = ["dev", "qa"]; routes["main"] = ["beta", "prod"] }
+        for repo in watched.keys where repo != "pebble-batch" {
+            releases[repo, default: ReleaseState(environments: ["dev", "stage", "prod"])].routes = routes
         }
     }
 }

@@ -2,6 +2,18 @@
 
 판 번호는 `VERSION`을 따른다. `vX.Y.Z` 태그를 올리면 릴리스 zip과 SHA-256 값이 만들어진다.
 
+## [다음 판]
+
+- 설정을 「일반」, 「계정」, 「실행」, 「환경」, 「알림」으로 나눈다. 앱의 판과 업데이트는 「일반」의 맨 위에 있다.
+- 「환경별」 화면에 보일 환경을 설정에서 켜고 끄고, 끌거나 화살표를 눌러 순서를 바꾼다. 표의 왼쪽 위 단추로 바로 연다.
+- 새 판이 있으면 「바뀐 것 보기」로 릴리스 글을 연다.
+
+### English
+
+- Settings is split into General, Account, Runs, Environments and Notifications. The app version and updates are at the top of General.
+- Choose which environments the Environments view shows with checkboxes, and reorder them by dragging or with the arrows. A button at the top left of the table opens this page.
+- When a new version is available, “What's new” opens its release notes.
+
 ## [0.9.0]
 
 - 실행을 세 줄로 보인다. 첫 줄은 무엇을 바꿨는지다. 병합한 실행은 「#7 브랜치」 대신 PR 제목을 보인다.
