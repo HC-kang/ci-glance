@@ -27,6 +27,8 @@ struct Prefs: Codable, Equatable {
     var releaseDays = 1
     var notify = true
     var quiet = QuietHours()
+    /// 알림을 보냈거나 사용자가 직접 찾은 새 판의 태그. 같은 판은 다시 알리지 않는다.
+    var announcedUpdate = ""
     var reviews: [String: Date] = [:]
 
     struct HiddenLine: Codable, Equatable, Identifiable {

@@ -79,10 +79,10 @@ enum Wording {
         reviewed ? L("확인함 되돌리기", "Undo reviewed") : L("확인함으로 표시", "Mark as reviewed")
     }
     static func available(_ release: ReleaseFeed.Release) -> String {
-        L("새 판 \(release.version)이 있습니다", "Version \(release.version) is available")
+        L("새 판이 있습니다: \(release.version)", "Version \(release.version) is available")
     }
     static func installing(_ release: ReleaseFeed.Release) -> String {
-        L("\(release.version)을 받아 검증하는 중입니다", "Downloading and verifying \(release.version)")
+        L("\(release.version) 판을 받아 검증하는 중입니다", "Downloading and verifying \(release.version)")
     }
 }
 

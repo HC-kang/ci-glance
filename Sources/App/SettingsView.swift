@@ -186,8 +186,8 @@ private struct AlertSettings: View {
             Toggle(isOn: $monitor.prefs.notify) {
                 Text(L("알림 보내기", "Send notifications"))
                 Text(monitor.prefs.watchReleases
-                    ? L("실패했을 때, 다시 성공했을 때, 운영 배포가 늦어졌을 때 알립니다.", "For failures, recoveries and overdue production deployments.")
-                    : L("실패했을 때와 다시 성공했을 때 알립니다.", "For failures and recoveries."))
+                    ? L("실패했을 때, 다시 성공했을 때, 운영 배포가 늦어졌을 때, 앱의 새 판이 나왔을 때 알립니다.", "For failures, recoveries, overdue production deployments and new versions of the app.")
+                    : L("실패했을 때, 다시 성공했을 때, 앱의 새 판이 나왔을 때 알립니다.", "For failures, recoveries and new versions of the app."))
             }
             if monitor.prefs.notify && blocked {
                 HStack {

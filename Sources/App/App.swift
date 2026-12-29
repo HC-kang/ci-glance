@@ -54,7 +54,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if !isDemo {
             monitor.onAlert = { [weak self] in self?.send($0) }
             monitor.onOverdue = { [monitor] gaps in gaps.forEach { Notifier.post($0.overdueBanner(days: monitor.prefs.releaseDays)) } }
+            monitor.onUpdate = { Notifier.post($0.banner) }
             Notifier.center.delegate = self
+            // 이미 업데이트했으면 그 판의 알림을 알림 센터에 남기지 않는다.
+            if !Updater.isNewer(monitor.prefs.announcedUpdate, than: Monitor.currentVersion) {
+                Notifier.center.removeDeliveredNotifications(withIdentifiers: [ReleaseFeed.Release.bannerID])
+            }
             monitor.$lastContact.compactMap { $0 }.first().sink { [weak self] _ in self?.askForNotifications() }.store(in: &subscriptions)
             watchSystem()
             monitor.start()
@@ -261,15 +266,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     /// 검사용. 실제 실패와 같은 길로 지어낸 알림 하나를 보내고 끝난다. 누르면 켜져 있는 CI Glance가 이 레포의 Actions 페이지를 열어야 한다.
-    /// `CIGLANCE_DEMO=busy`와 함께 쓴다.
+    /// `CIGLANCE_DEMO=busy`와 함께 쓴다. `CIGLANCE_DEMO=update`면 새 판 알림을 보내고, 누르면 설정의 「일반」을 열어야 한다.
     private func checkNotification() {
+        if let release = monitor.update.release {
+            Notifier.post(release.banner)
+            return exitWhenDelivered(release.banner.id)
+        }
         guard var run = monitor.items.first(where: { $0.state == .failed })?.run,
               case let .loaded(jobs) = monitor.details[Monitor.RunKey(run)] else { exit(1) }
         run.title = L("시험 알림입니다. 누르면 GitHub이 열립니다", "Test notification. Click it to open GitHub")
         run.url = GitHubLink.url("https://github.com/\(ReleaseFeed.repo)/actions")
         let alert = RunAlert.failed(run, jobs: jobs.filter { !$0.failedSteps.isEmpty })
         send([alert])
-        let id = alert.banner(rule: monitor.prefs.deployRule).id
+        exitWhenDelivered(alert.banner(rule: monitor.prefs.deployRule).id)
+    }
+
+    private func exitWhenDelivered(_ id: String) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             Notifier.center.getDeliveredNotifications { list in
                 let found = list.contains { $0.request.identifier == id }
@@ -327,7 +339,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        if response.notification.request.identifier == ReleaseFeed.Release.bannerID { return await showUpdate() }
         if let url = Notifier.url(response) { await openAfterActivation(url) }
+    }
+
+    /// 새 판 알림을 눌러 앱이 켜졌으면 아직 새 판을 모른다. 그때는 바로 확인한다.
+    private func showUpdate() async {
+        showSettings(.general)
+        if monitor.update.release == nil { await monitor.checkForUpdate(manual: true) }
     }
 
     /// 알림을 누르면 macOS가 이 앱을 앞으로 가져온다. 그와 동시에 브라우저를 열면 창이 없는 이 앱이 다시 앞자리를 가져가,
