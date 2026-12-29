@@ -57,6 +57,7 @@ struct SettingsView: View {
                 case .rules:
                     deploys
                     releases
+                    board
                     alerts
                 case .usage:
                     status
@@ -302,6 +303,18 @@ struct SettingsView: View {
                 if counts.judged + counts.none > 0 {
                     note(L("운영 배포를 판정한 레포는 \(counts.judged)개입니다. 운영 배포 기록이 없는 레포 \(counts.none)개는 판정하지 않습니다.", "Repos tracked: \(counts.judged). Repos without production deployments, not tracked: \(counts.none)."))
                 }
+            }
+        }
+    }
+
+    private var board: some View {
+        Section(L("환경별 화면 (자동 저장)", "Environments view (saved automatically)")) {
+            TextField(L("보일 환경과 순서", "Environments, in order"), text: $monitor.prefs.boardEnvironments, prompt: Text(L("자동", "Automatic")))
+            let names = monitor.environmentNames
+            let found = names.isEmpty ? "" : L(" 찾은 환경: ", " Found: ") + names.prefix(12).joined(separator: ", ") + (names.count > 12 ? L(" 등", " and more") : "") + "."
+            note(L("비워 두면 찾은 환경을 모두 보이고 순서도 자동으로 정합니다. 바꾸려면 보일 환경만 순서대로 쓰고 쉼표로 나눕니다. *를 쓸 수 있습니다.", "Leave empty to show every environment in automatic order. To change it, list the ones to show, in order, separated by commas. You can use *.") + found)
+            if !monitor.prefs.watchReleases {
+                note(L("위의 「병합했지만 운영에 안 나간 변경 보기」를 켜야 배포 기록을 읽어 환경을 찾습니다.", "Environments are found only while “Show merged changes not in production” above is on."))
             }
         }
     }

@@ -2,6 +2,20 @@
 
 판 번호는 `VERSION`을 따른다. `vX.Y.Z` 태그를 올리면 릴리스 zip과 SHA-256 값이 만들어진다.
 
+## [다음 판]
+
+- 실행을 세 줄로 보인다. 첫 줄은 무엇을 바꿨는지다. 병합한 실행은 「#7 브랜치」 대신 PR 제목을 보인다.
+- 도는 실행을 실패 다음에 펼쳐서 브랜치와 환경의 이름표, 시작한 사람, 걸린 시간을 보인다. 전에는 두 건 이상이면 접혀 있었다. 병합한 실행은 `develop → stage`처럼 두 브랜치를 모두 보인다.
+- 「환경별」 화면을 더한다. 레포와 환경마다 GitHub Actions 실행의 결과를 표로 보인다. 브랜치와 환경의 짝은 GitHub의 배포 기록에서 찾고, 보일 환경과 순서는 설정에서 바꾼다. 방향키, Return, 「확인함」, 「안 보기」를 목록처럼 쓴다.
+- 창의 폭을 480에서 660으로, 높이를 604에서 640으로 늘린다.
+
+### English
+
+- Each run now takes three lines, starting with what changed. A merge shows the PR title instead of “#7 branch”.
+- Running runs are listed right after failures with the branch, environment label, who started them and the elapsed time. They used to be folded when there were two or more. A merge shows both branches, such as `develop → stage`.
+- New “Environments” view: a table of GitHub Actions results for each repo and environment. Branches are matched to environments from GitHub Deployments, and you can choose the columns and their order in Settings. The arrow keys, Return, Reviewed and Always hide work as in the list.
+- The window is wider (480 to 660) and slightly taller (604 to 640).
+
 ## [0.8.1]
 
 - 알림을 누르면 GitHub 페이지가 브라우저 앞으로 나온다. 전에는 링크가 열려도 CI Glance가 앞자리를 다시 가져가서, 알림만 사라진 것처럼 보였다.

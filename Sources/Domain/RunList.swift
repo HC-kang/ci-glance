@@ -37,13 +37,15 @@ struct RunList {
         case .more:
             let states = moreStates.map(\.label).joined(separator: ", ")
             return open ? L("\(states) 접기", "Hide more: \(states)") : L("\(states) 더 보기", "Show more: \(states)")
-        case .active: return L("도는 중과 차례 대기", "Running and queued")
+        case .active: return open ? L("도는 중과 차례 대기 접기", "Hide more running and queued") : L("도는 중과 차례 대기 더 보기", "Show more running and queued")
         case .pending: return RunState.deployPending.label
         case .moreGaps: return open ? L("운영에 안 나간 변경 접기", "Hide more not in production") : L("운영에 안 나간 변경 더 보기", "Show more not in production")
         case .ignored: return L("배포와 상관없는 경로만 바뀐 레포", "Only changes that need no deploy")
         }
     }
 
+    var attentionStart: Key?
+    var activeStart: Key?
     var recentStart: Key?
     var gapStart: Key?
     let omitted: Int
@@ -82,7 +84,7 @@ struct RunList {
             }.map(Row.gap)
             rows += all.filter { item in
                 let run = item.run
-                return matches([run.repo, run.branch, run.workflow, run.title, item.state.label, item.reviewed ? Term.reviewed : ""])
+                return matches([run.repo, run.branch, run.workflow, run.title, run.merge?.title ?? "", run.source ?? "", item.state.label, item.reviewed ? Term.reviewed : ""])
             }.map(Row.run)
             omitted = 0
             return
@@ -98,7 +100,13 @@ struct RunList {
             rest.contains { $0.state == state }
         }
         append(rest.map(Row.run), group: .more, expanded: expanded)
-        append(attention.filter(\.isActive).map(Row.run), group: .active, expanded: expanded)
+        attentionStart = rows.first?.id
+        // 도는 것은 끝나기 전에만 쓸모가 있어 펼쳐 둔다. 많으면 다섯 개만 보여 아래가 밀려나지 않게 한다.
+        let firstActive = rows.count
+        let active = attention.filter { $0.state == .running } + attention.filter { $0.state == .queued }
+        rows += active.prefix(5).map(Row.run)
+        append(active.dropFirst(5).map(Row.run), group: .active, expanded: expanded)
+        if rows.count > firstActive { activeStart = rows[firstActive].id }
         let firstGap = rows.count
         let open = gaps.filter { !$0.reviewed }
         let needed = open.filter { !$0.ignorable }

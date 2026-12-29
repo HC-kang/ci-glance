@@ -76,6 +76,23 @@ The menu bar shows the count of the first state that applies, in this order: fai
 
 ![Menu bar icons](docs/images/menubar.png)
 
+Failed, not deployed and waiting runs come first. Running and queued runs follow, one line each: repo, branch, environment label, who started it and how long it has been running.
+
+### Environments
+
+Switch between “List” and “Environments” at the top. “Environments” is a table with repos as rows and environments as columns. Cells show the result of each GitHub Actions run as is. An environment is only a label that groups runs: the app does not judge whether anything was actually deployed there. The app remembers the view you chose.
+
+![Runs by environment](docs/images/en/environments.png)
+
+- If a cell has several workflows or branches, every failed, running or waiting one is shown and the rest are counted, as in “Also Success 2”. If there are none, the latest run is shown. Runs queued behind a running one are counted as “+1”.
+- Repos with failures come first, then running, waiting and recent ones.
+- Branches are matched to environments from GitHub Deployments. A branch that has deployed to several environments appears in each of them.
+- If a repo has a workflow with a deploy job, its workflows without one (checks, analysis) are left out.
+- Columns are ordered by common names such as `dev`, `qa`, `staging`, `beta`, `prod` and `live`. Unknown names go between development and staging. To choose the columns and their order, fill in “Environments, in order” in Settings. For example, `beta, live` shows just those two.
+- With four or more environments, scroll sideways. The repo names stay in place.
+- The table covers the same days as the list (3 by default). A cell with no run in that time is empty.
+- The table needs “Not in production” to be on, because that is what reads deployments.
+
 ### Not in production
 
 Each repo with merged changes that are not deployed to production gets one line. Expand it to see the merged PRs, the last production deployment and, when the app can tell, why the latest commit was not deployed: the deploy job was skipped, or the run needs approval, is still running, or failed. Click that sentence to open the run. A run that skipped its deploy job is green on GitHub, so it is easy to think it went out.
@@ -90,7 +107,7 @@ Each repo with merged changes that are not deployed to production gets one line.
 
 ### Runs
 
-Each run shows who started it. Failed and not deployed runs come first.
+Each run shows what changed, the repo and branch, and who started it and why. For a merge, the title is the PR title. Common prefixes such as `feat(api): ` and `fix: ` ([Conventional Commits](https://www.conventionalcommits.org/)) are left out; point at the row to see the full title. A merge shows both branches, such as `develop → stage`. The environment label is separate: it means the branch has deployed there before, not that this run finished a deployment.
 
 - **Search** (⌘F) finds repos, branches, workflows, titles and states, including runs outside the list.
 - **Reviewed** (⌘K) moves a failure you have seen out of the way. It comes back if a new run or attempt fails.
@@ -107,6 +124,8 @@ Each run shows who started it. Failed and not deployed runs come first.
 | ⌘K | Mark as reviewed or undo |
 | ⇧⌘K | Always hide |
 | ⌘Z | Undo hide |
+
+In “Environments”, use the four arrow keys to move between cells and Return to open a run. ⌘K, ⇧⌘K, ⌘Z and ⌘F work as in the list.
 
 ![Jobs and log](docs/images/en/jobs.png)
 
@@ -130,6 +149,7 @@ GitHub allows 5,000 requests an hour per account. The app sends conditional requ
 - One account and one organization at a time.
 - Only the 100 most recent runs of each repo.
 - Repos without deployment records can't be checked for production. Settings shows how many there are.
+- Branches are matched to environments from the last 100 deployments, once an hour. If you pick the environment by hand when you deploy a branch, its runs appear under every environment it has been deployed to.
 - If you roll back by deploying an old image, the recorded commit can differ from the code that is running. The app trusts the record.
 - Runs started without a push can appear up to 10 minutes late in a quiet repo, and up to 30 minutes late in a repo that had no runs.
 

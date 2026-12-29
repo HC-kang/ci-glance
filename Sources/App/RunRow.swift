@@ -23,9 +23,10 @@ struct RunRow: View, Equatable {
         RowFrame(isOpen: isOpen, selected: selected,
                  toggleLabel: "\(run.repo), \(run.branch), \(run.shortTitle), " + (isOpen ? L("잡 접기", "hide jobs") : L("잡 펼치기", "show jobs")),
                  toggle: { select(); monitor.toggle(run) },
-                 review: item.canReview ? .init(reviewed: item.reviewed, subject: "\(run.repo), \(run.branch)", action: review) : nil) {
+                 review: item.canReview ? .init(reviewed: item.reviewed, subject: "\(run.repo), \(run.branch)", action: review) : nil,
+                 tint: isBrief ? Style.ink(.running, scheme).opacity(0.08) : nil) {
             Button { run.url.map(openLink) } label: { summary }
-                .help(["\(run.repo) / \(run.branch)", "\(run.workflow): \(run.title)", run.starterNote, Wording.openRun]
+                .help(["\(run.repo) / \(run.routeText)", "\(run.workflow): \(run.merge?.title ?? run.title)", run.starterNote, Wording.openRun]
                     .compactMap { $0 }.joined(separator: "\n")).disabled(run.url == nil)
                 .accessibilityLabel(spoken)
                 .accessibilityHint(L("GitHub 실행 페이지를 엽니다", "Opens the run on GitHub"))
@@ -45,39 +46,75 @@ struct RunRow: View, Equatable {
         Button(Wording.hide, action: hide)
     }
 
-    private var summary: some View {
+    /// 도는 동안에는 어느 브랜치에서 누가 돌렸는지만 한 줄로 보인다. 펼치면 다른 줄과 같다.
+    private var isBrief: Bool { item.isActive && !isOpen }
+
+    @ViewBuilder private var summary: some View {
+        if isBrief { brief } else { full }
+    }
+
+    private var brief: some View {
+        HStack(spacing: 10) {
+            StatusGlyph(state: item.state)
+            Text(run.repo).fontWeight(.semibold).lineLimit(1).truncationMode(.middle).frame(width: 118, alignment: .leading)
+            Route(run: run).frame(maxWidth: .infinity, alignment: .leading)
+            environments
+            starter.font(Style.detail).foregroundColor(Style.secondary).frame(width: 100, alignment: .leading)
+            Group {
+                if item.state == .running, !lost {
+                    duration.fontWeight(.semibold).foregroundColor(Style.ink(.running, scheme))
+                } else {
+                    Text(stateText).foregroundColor(Style.secondary)
+                }
+            }
+            .font(Style.detail).monospacedDigit().multilineTextAlignment(.trailing).lineLimit(1).fixedSize().frame(minWidth: 50, alignment: .trailing)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var full: some View {
         HStack(spacing: 10) {
             StatusGlyph(state: item.state, current: !item.reviewed && (item.isCurrent || item.isActive))
             VStack(alignment: .leading, spacing: Style.tight) {
-                if isOpen {
-                    Text(run.repo).fontWeight(.semibold)
-                    Tag(run.branch)
-                } else {
-                    HStack(spacing: 6) {
-                        Text(run.repo).fontWeight(.semibold).lineLimit(1).layoutPriority(1)
-                        Tag(run.branch).lineLimit(1).truncationMode(.middle)
-                    }
+                HStack(alignment: .firstTextBaseline, spacing: Style.gap) {
+                    Text(run.headline).font(.body.weight(.semibold)).foregroundColor(.primary)
+                        .lineLimit(isOpen ? nil : 1).truncationMode(.tail).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Text(stateText).font(item.needsAttention ? Style.label : Style.detail)
+                        .foregroundColor(item.needsAttention && !item.isActive ? Style.ink(item.state, scheme) : Style.secondary).fixedSize()
                 }
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if let starter = run.starter { Person(login: starter, avatar: run.avatar) }
-                    Text("\(run.workflow): \(run.shortTitle)")
-                        .lineLimit(isOpen ? nil : 1).truncationMode(.middle)
-                }
-                .font(Style.detail).foregroundColor(Style.secondary)
-            }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: Style.tight) {
-                Text(stateText).font(item.needsAttention ? Style.label : Style.detail)
-                    .foregroundColor(item.needsAttention && !item.isActive ? Style.ink(item.state, scheme) : Style.secondary)
                 HStack(spacing: 6) {
-                    Text(time)
-                    duration
+                    Text(run.repo).fontWeight(.medium).foregroundColor(.primary.opacity(0.75)).lineLimit(1).layoutPriority(1)
+                    Route(run: run)
+                    environments.padding(.leading, 4)
+                    Spacer(minLength: 0)
+                    Text(time).font(Style.caption).monospacedDigit().fixedSize()
                 }
-                .font(Style.caption).foregroundColor(Style.secondary).monospacedDigit()
+                HStack(spacing: 6) {
+                    starter.layoutPriority(1)
+                    Text(origin).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 0)
+                    duration.font(Style.caption).monospacedDigit().fixedSize()
+                }
             }
-            .fixedSize()
+            .font(Style.detail).foregroundColor(Style.secondary)
         }
         .contentShape(Rectangle())
+    }
+
+    private var origin: String {
+        [run.cause, run.workflow == run.headline ? nil : run.workflow].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    @ViewBuilder private var starter: some View {
+        if let starter = run.starter { Person(login: starter, avatar: run.avatar) }
+    }
+
+    /// 브랜치와 화살표로 잇지 않고 따로 둔다. 이으면 배포가 끝난 것처럼 읽힌다.
+    @ViewBuilder private var environments: some View {
+        if !item.environments.isEmpty {
+            HStack(spacing: 4) { ForEach(item.environments, id: \.self) { EnvironmentBadge(environment: $0) } }
+        }
     }
 
     private func review() { monitor.toggleReview(item) }
@@ -96,7 +133,7 @@ struct RunRow: View, Equatable {
     }
 
     private var spoken: String {
-        [stateText, run.repo, run.branch, run.workflow, run.title, run.starterNote, time, run.duration.map(Format.duration)]
+        [stateText, run.headline, run.repo, run.routeText, item.environments.isEmpty ? nil : L("환경 ", "environment ") + item.environments.map(\.name).joined(separator: ", "), run.workflow, run.starterNote, time, run.duration.map(Format.duration)]
             .compactMap { $0 }.joined(separator: ", ")
     }
 }

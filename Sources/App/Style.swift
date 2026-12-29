@@ -25,7 +25,7 @@ enum Style {
 
     // primer/primitives의 fgColor 값. 선택과 키보드 초점은 macOS 강조색을 유지한다.
     enum Ink {
-        case danger, attention, success, muted
+        case danger, attention, success, muted, accent, done, teal
 
         func color(_ scheme: ColorScheme) -> Color {
             Color(nsColor: nsColor(dark: scheme == .dark))
@@ -38,10 +38,24 @@ enum Style {
             case .attention: rgb = dark ? 0xd29922 : 0x9a6700
             case .success: rgb = dark ? 0x3fb950 : 0x1a7f37
             case .muted: rgb = dark ? 0x9198a1 : 0x59636e
+            case .accent: rgb = dark ? 0x4493f8 : 0x0969da
+            case .done: rgb = dark ? 0xab7df8 : 0x8250df
+            case .teal: rgb = dark ? 0x39c5cf : 0x1b7c83
             }
             return NSColor(srgbRed: CGFloat(rgb >> 16) / 255,
                          green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
         }
+    }
+
+    static func ink(_ kind: DeployEnvironment.Kind) -> Color {
+        let ink: Ink
+        switch kind {
+        case .development: ink = .teal
+        case .other: ink = .muted
+        case .staging: ink = .accent
+        case .production: ink = .done
+        }
+        return Color(nsColor: NSColor(name: nil) { ink.nsColor(dark: $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua) })
     }
 
     static func ink(_ state: RunState, _ scheme: ColorScheme) -> Color {
@@ -58,6 +72,9 @@ enum Wording {
     static var hide: String { L("계속 안 보기", "Always hide") }
     static var openRun: String { L("GitHub에서 실행 열기", "Open run on GitHub") }
     static var compare: String { L("GitHub에서 비교 보기", "Compare on GitHub") }
+    static func environment(_ name: String) -> String {
+        L("\(name)에 배포한 적이 있는 브랜치입니다. 이 실행이 배포를 끝냈다는 뜻은 아닙니다.", "This branch has deployed to \(name) before. It doesn't mean this run finished a deployment.")
+    }
     static func review(_ reviewed: Bool) -> String {
         reviewed ? L("확인함 되돌리기", "Undo reviewed") : L("확인함으로 표시", "Mark as reviewed")
     }

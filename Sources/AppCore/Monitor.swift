@@ -171,11 +171,48 @@ final class Monitor: ObservableObject {
         if let cache = itemCache, cache.made <= date, date <= cache.expires { return cache.items }
         let window = Double(prefs.windowDays) * 86_400
         let filter = filter(since: date.addingTimeInterval(-window))
-        let result = judge(picked.flatMap(\.runs), reviews: prefs.reviews).filter { filter.accepts($0.run) }
+        let runs = picked.flatMap(\.runs)
+        let result = judge(runs, reviews: prefs.reviews).filter { filter.accepts($0.run) }.map(withEnvironments(runs))
         // 서버가 304를 돌려줘도 기간을 벗어난 실행은 다음 조회에서 빠져야 한다.
         let first = result.lazy.filter { $0.run.isCompleted }.map { $0.run.updatedAt }.min()
         itemCache = (date, first?.addingTimeInterval(window) ?? .distantFuture, result)
         return result
+    }
+
+    private struct Workflow: Hashable { var repo: String, id: Int }
+
+    /// 배포 기록에서 찾은 환경의 이름. 자동으로 놓는 순서다.
+    var environmentNames: [String] {
+        guard prefs.watchReleases else { return [] }
+        let production = Prefs.list(prefs.releaseEnvironments)
+        return Set(picked.flatMap { releases[$0.repo.name]?.routes.values.flatMap { $0 } ?? [] })
+            .map { DeployEnvironment($0, production: production) }.sorted().map(\.name)
+    }
+
+    var board: EnvironmentBoard { EnvironmentBoard(items, shown: Prefs.list(prefs.boardEnvironments)) }
+
+    /// 브랜치와 짝지은 환경을 실행에 붙인다. 같은 레포에 배포 잡이 있는 워크플로가 따로 있으면, 없는 워크플로(검사, 분석)에는 붙이지 않는다.
+    /// 배포 잡의 이름을 알 수 없는 레포에서는 브랜치만 보고 모두 붙인다.
+    private func withEnvironments(_ runs: [Run]) -> (Status.Item) -> Status.Item {
+        guard prefs.watchReleases else { return { $0 } }
+        let rule = prefs.deployRule, production = Prefs.list(prefs.releaseEnvironments), releases = releases
+        var deploys: [Workflow: Bool] = [:]
+        if !rule.keywords.isEmpty {
+            for run in runs where !run.isPullRequest {
+                guard let jobs = deployJobs[RunKey(run)] else { continue }
+                let workflow = Workflow(repo: run.repo, id: run.workflowID)
+                deploys[workflow] = deploys[workflow] == true || !rule.deployJobs(jobs).isEmpty
+            }
+        }
+        let named = Set(deploys.filter(\.value).keys.map(\.repo))
+        return { item in
+            var item = item
+            let run = item.run
+            guard !run.isPullRequest, !named.contains(run.repo) || deploys[Workflow(repo: run.repo, id: run.workflowID)] != false,
+                  let names = releases[run.repo]?.routes[run.branch] else { return item }
+            item.environments = names.map { DeployEnvironment($0, production: production) }.sorted()
+            return item
+        }
     }
 
     /// 확인한 실행도 남겨서 지난 실행의 잡을 읽는 범위가 바뀌지 않게 한다.
@@ -739,7 +776,7 @@ final class Monitor: ObservableObject {
         }
         .sorted(by: recentlyPushedFirst).prefix(12).map(\.repo)
         guard !due.isEmpty else { return }
-        let before = (gaps, unsureReleases, coveredBranches)
+        let before = (gaps, unsureReleases, coveredBranches), routes = releases.mapValues(\.routes)
         let old = releases
         try await inBatches(due, client, generation: generation) { repo in
             try await (old[repo.name] ?? ReleaseState()).refreshed(client, owner: owner, repo: repo, rule: rule, now: date)
@@ -750,7 +787,9 @@ final class Monitor: ObservableObject {
             releases[repo.name] = state
         }
         gapCache = nil
-        if before != (gaps, unsureReleases, coveredBranches) { objectWillChange.send() }
+        let moved = routes != releases.mapValues(\.routes)
+        if moved { itemCache = nil }
+        if moved || before != (gaps, unsureReleases, coveredBranches) { objectWillChange.send() }
     }
 
     /// 시간이 지나는 것만으로 넘기므로 새 응답이 없어도 순환마다 본다.
@@ -853,7 +892,7 @@ final class Monitor: ObservableObject {
             details[RunKey(run)] = demo.jobs[run.id].map { .loaded($0) }
         }
         releases = demo.releases
-        expandedGaps = demo.releases["orchard-api"] == nil ? [] : ["orchard-api/prod"]
+        expandedGaps = demo.releases["orchard-api"]?.tracks.isEmpty ?? true ? [] : ["orchard-api/prod"]
         gapCache = nil
         prefs = demo.prefs
         login = Demo.login

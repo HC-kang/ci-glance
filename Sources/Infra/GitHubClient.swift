@@ -121,6 +121,11 @@ actor GitHubClient {
                        etag: etag, as: [Deployment].self)
     }
 
+    /// 환경을 가리지 않은 최근 배포 100개. 새것부터 온다.
+    func deployments(owner: String, repo: String, etag: String?) async throws -> Page<[Deployment]>? {
+        try await page("/repos/\(owner)/\(repo)/deployments", query: ["per_page": "\(Self.pageSize)"], etag: etag, as: [Deployment].self)
+    }
+
     /// 배포의 지금 상태. 아직 상태가 없으면 nil이다.
     func deploymentStatus(owner: String, repo: String, id: Int) async throws -> DeploymentStatus? {
         try await page("/repos/\(owner)/\(repo)/deployments/\(id)/statuses", query: ["per_page": "1"],

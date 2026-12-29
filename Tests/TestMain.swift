@@ -8,6 +8,8 @@ struct TestMain {
         Language.isKorean = true  // 언어를 보는 시험만 바꾼다
         statusTests()
         runListTests()
+        titleTests()
+        boardTests()
         priorityTests()
         reviewTests()
         hiddenTests()
@@ -19,6 +21,7 @@ struct TestMain {
         gapTests()
         await releaseTests()
         await partialTests()
+        await environmentTests()
         await noticeTests()
         languageTests()
         await cadenceTests()

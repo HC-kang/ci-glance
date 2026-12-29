@@ -1,11 +1,12 @@
 import Foundation
 
-/// 운영 환경에 한 배포 하나.
+/// 환경에 한 배포 하나.
 struct Deployment: Decodable, Equatable {
-    private enum CodingKeys: String, CodingKey { case id, sha, ref, createdAt = "created_at", updatedAt = "updated_at" }
+    private enum CodingKeys: String, CodingKey { case id, sha, ref, environment, createdAt = "created_at", updatedAt = "updated_at" }
     var id: Int
     var sha: String
     var ref: String
+    var environment: String?
     var createdAt: Date
     var updatedAt: Date
     /// 상태가 바뀌면 `updated_at`도 바뀐다.

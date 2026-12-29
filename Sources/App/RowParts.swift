@@ -17,6 +17,8 @@ struct RowFrame<Summary: View, Detail: View>: View {
     var toggle: () -> Void
     /// 확인함으로 표시할 수 없는 줄이면 nil이다.
     var review: Review?
+    /// 바탕에 깔 색. 색을 깐 줄은 한 줄짜리라 위아래 여백을 두지 않는다.
+    var tint: Color?
     @ViewBuilder var summary: Summary
     @ViewBuilder var detail: Detail
     @State private var hovering = false
@@ -46,8 +48,9 @@ struct RowFrame<Summary: View, Detail: View>: View {
                     .padding(.leading, 24).padding(.top, 8)
             }
         }
-        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, Style.gap)
+        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, tint == nil ? Style.gap : 0)
         .card(hovering ? Style.hover : .clear)
+        .card(tint ?? .clear)
         .onHover { hovering = $0 }
     }
 }

@@ -43,13 +43,14 @@ struct Demo {
                        startedAt: now - 600, completedAt: conclusion == nil ? nil : now - 600 + seconds, steps: steps)
         }
         func add(_ repo: String, _ branch: String, _ workflow: String, _ title: String, _ status: String, _ conclusion: String?,
-                 ago minutes: Double, took seconds: Double = 0, by actor: String = "demo-user", event: String = "push", sha: String? = nil, jobs list: [Job] = []) {
+                 ago minutes: Double, took seconds: Double = 0, by actor: String = "demo-user", event: String = "push", sha: String? = nil, from source: String? = nil, jobs list: [Job] = []) {
             id += 1
             let start = now - minutes * 60
             let run = Run(id: id, attempt: 1, number: id, workflowID: abs((repo + workflow).hashValue), workflow: workflow,
                           title: title, repo: repo, branch: branch, event: event, status: status, conclusion: conclusion,
                           startedAt: start, updatedAt: conclusion == nil ? now : start + seconds, actor: actor,
-                          triggeredBy: actor, url: link(repo, "actions/runs/\(id)"), sha: sha)
+                          triggeredBy: actor, url: link(repo, "actions/runs/\(id)"), sha: sha,
+                          merge: source.flatMap { MergeNote(message: "Merge pull request #\(id) from demo-space/\($0)\n\n\(title)") })
             let repoState = Repo(name: repo, pushedAt: start)
             watched[repo, default: .init(repo: repoState, checkedAt: now)].runs.append(run)
             jobs[id] = list.isEmpty ? [job("build", conclusion, seconds)] : list
@@ -130,6 +131,24 @@ struct Demo {
             for repo in ["cedar-worker", "maple-admin", "pebble-batch", "willow-queue"] {
                 release(repo, deployed: 70, [(15, L("배포 잡이 끝나기를 기다리지 않는다", "Do not wait for the deploy job"), "demo-ci", 50)], commits: 2, paths: [".github/workflows/deploy.yml"])
             }
+        case "running", "environments":
+            prefs.showsBoard = name == "environments"
+            let deploy = L("배포", "Deploy"), login = L("로그인 화면을 새로 만든다", "Rebuild the sign-in screen")
+            func ship(_ repo: String, _ branch: String, _ title: String, _ status: String = "completed", ago: Double, by: String, from: String,
+                      workflow: String? = nil, failed: Bool = false) {
+                let done = status == "completed"
+                add(repo, branch, workflow ?? deploy, title, status, done ? failed ? "failure" : "success" : nil, ago: ago, took: 214, by: by, from: from,
+                    jobs: [job("build", done ? "success" : nil, 120), job("deploy", done ? failed ? "failure" : "success" : nil, 80)])
+            }
+            ship("orchard-api", "develop", L("가격을 한곳에서 계산한다", "Compute prices in one place"), "queued", ago: 1, by: "demo-ci", from: "feature/price")
+            ship("orchard-api", "develop", L("쿠폰 기한을 늘린다", "Extend coupon expiry"), "in_progress", ago: 4, by: "demo-user", from: "feature/coupon-expiry")
+            ship("orchard-api", "stage", L("쿠폰 기능을 합친다", "Merge the coupon feature"), ago: 51, by: "demo-ci", from: "feature/coupon")
+            ship("tide-web", "main", login, "in_progress", ago: 6, by: "demo-user", from: "feature/sign-in")
+            ship("tide-web", "stage", login, ago: 34, by: "demo-user", from: "develop")
+            ship("tide-web", "stage", login, ago: 35, by: "demo-user", from: "develop", workflow: L("워커 배포", "Deploy worker"), failed: true)
+            ship("lantern-app", "stage", L("지도를 미리 받는다", "Preload the map"), "in_progress", ago: 2, by: "demo-bot", from: "feature/map-preload")
+            ship("lantern-app", "main", L("지도 연결이 끊기면 다시 잇는다", "Reconnect the map when it drops"), ago: 1300, by: "demo-bot", from: "fix/map-reconnect")
+            ship("harbor-docs", "stage", L("설치 안내를 고친다", "Fix the install guide"), ago: 320, by: "demo-ci", from: "docs/install")
         case "incident":
             incident = Incident(name: "Incident with Actions", started: ISO8601DateFormatter().string(from: clock - 1500))
         case "filtered":
@@ -141,6 +160,10 @@ struct Demo {
             watched = [:]
             lastContact = nil
         default: break
+        }
+        // 배포하지 않는 밤 작업을 빼면 데모의 레포는 모두 같은 브랜치에서 배포한다.
+        for name in watched.keys where name != "pebble-batch" {
+            releases[name, default: ReleaseState(environments: ["dev", "stage", "prod"])].routes = ["develop": ["dev"], "stage": ["stage"], "main": ["prod"]]
         }
     }
 }

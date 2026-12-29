@@ -14,6 +14,7 @@ struct ListView: View {
     @State private var shortcuts = false
     @FocusState private var searchFocused: Bool
     private var filtering: Bool { !query.trimmed.isEmpty }
+    private var showsBoard: Bool { monitor.prefs.showsBoard && !filtering }
 
     @State private var undoLine: Status.Line?
     enum Picking { case repos, branches, hidden, reviewed }
@@ -37,7 +38,13 @@ struct ListView: View {
                 case .branches: PickList(title: L("브랜치", "Branches"), names: monitor.branchNames, picked: $monitor.prefs.branches) { picking = nil }
                 case .hidden: hiddenList
                 case .reviewed: reviewedList
-                case nil: list(model)
+                // 검색 결과는 어느 화면에서 찾든 목록으로 보인다.
+                case nil:
+                    if showsBoard {
+                        BoardView(monitor: monitor, keysEnabled: !searchFocused, openLink: openLink) { monitor.prefs.hide($0); undoLine = Status.Line($0) }
+                    } else {
+                        list(model)
+                    }
                 }
             } else {
                 welcome
@@ -57,7 +64,7 @@ struct ListView: View {
             footer(hasItems: !model.rows.isEmpty)
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .frame(width: 480, height: 604)
+        .frame(width: 660, height: 640)
     }
 
     // MARK: - 머리
@@ -224,6 +231,11 @@ struct ListView: View {
 
     private var filters: some View {
         HStack(spacing: Style.gap) {
+            Picker(L("보기", "View"), selection: $monitor.prefs.showsBoard) {
+                Text(L("목록", "List")).tag(false)
+                Text(L("환경별", "Environments")).tag(true)
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize().padding(.horizontal, Style.gap)
             Button {
                 picking = nil
                 if showSearch { searchFocused = true }
@@ -314,11 +326,13 @@ struct ListView: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 if filtering {
                                     if row.id == model.rows.first?.id { sectionTitle(L("검색 결과", "Search results")) }
+                                } else if row.id == model.activeStart {
+                                    sectionTitle(L("지금 도는 것", "Running now"))
                                 } else if row.id == model.gapStart {
                                     sectionTitle(L("운영에 안 나간 변경", "Not in production")).help(L("마지막으로 성공한 운영 배포와 배포하는 브랜치를 비교합니다", "Compares the last successful production deployment with the branch it was deployed from"))
                                 } else if row.id == model.recentStart {
                                     sectionTitle(L("최근 실행", "Recent runs"))
-                                } else if row.id == model.rows.first?.id {
+                                } else if row.id == model.attentionStart {
                                     sectionTitle(L("먼저 볼 것", "Needs attention"))
                                 }
                                 Group {
@@ -604,7 +618,8 @@ struct ListView: View {
     @ViewBuilder private func footer(hasItems: Bool) -> some View {
         if shortcuts && picking == nil && hasItems {
             VStack(alignment: .leading, spacing: Style.tight) {
-                Text(L("↑↓ 이동    Space 펼치기 또는 접기    Return 열기", "↑↓ Move    Space Expand or collapse    Return Open"))
+                Text(showsBoard ? L("↑↓←→ 이동    Return 열기", "↑↓←→ Move    Return Open")
+                    : L("↑↓ 이동    Space 펼치기 또는 접기    Return 열기", "↑↓ Move    Space Expand or collapse    Return Open"))
                 Text(L("⌘F 검색    ⌘K 확인함    ⇧⌘K 안 보기    ⌘Z 되돌리기", "⌘F Search    ⌘K Reviewed    ⇧⌘K Hide    ⌘Z Undo"))
             }
             .font(Style.detail).frame(maxWidth: .infinity, alignment: .leading)
