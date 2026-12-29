@@ -68,6 +68,7 @@ final class Monitor: ObservableObject {
 
     var onAlert: ([RunAlert]) -> Void = { _ in }
     var onOverdue: ([Gap]) -> Void = { _ in }
+    var onUpdate: (ReleaseFeed.Release) -> Void = { _ in }
     /// 지난 실행을 몇 개까지 보이는가. 목록을 닫으면 처음 값으로 돌아간다.
     @Published var historyLimit = RunList.historyLimit
     /// 앱의 새 판. `Updates.swift`가 다룬다.
@@ -428,6 +429,7 @@ final class Monitor: ObservableObject {
 
     func cycle() async {
         pruneReviews()
+        announceUpdate()
         let generation = generation
         guard prefs.isConfigured, now() >= waitUntil else {
             if isChecking { isChecking = false }
@@ -807,6 +809,14 @@ final class Monitor: ObservableObject {
         objectWillChange.send()
         guard prefs.notify, !prefs.quiet.contains(now()) else { return }
         onOverdue(crossed.sorted { $0.id < $1.id })
+    }
+
+    /// 새 판을 한 번만 알린다. 알림을 껐거나 끄는 시간대면 기억하지 않고, 다음 순환에 다시 본다.
+    func announceUpdate() {
+        guard case let .available(release) = update, release.tag != prefs.announcedUpdate,
+              prefs.isConfigured, prefs.notify, !prefs.quiet.contains(now()) else { return }
+        prefs.announcedUpdate = release.tag
+        onUpdate(release)
     }
 
     // MARK: - 펼친 실행

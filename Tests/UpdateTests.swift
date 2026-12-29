@@ -206,3 +206,44 @@ func updateEdgeTests() async {
     await monitor.checkForUpdate(manual: true, current: "9.0.0") { throw APIError.limited(until: Date()) }
     equal("한도에 걸리면 한도라고 알린다", monitor.update, .failed("GitHub 요청 한도에 걸렸습니다. 한 시간쯤 뒤에 다시 해 주세요.", nil))
 }
+
+@MainActor
+func updateNoticeTests() async {
+    print("새 판 알림")
+    let (defaults, clean) = scratchDefaults("update-notice")
+    defer { clean() }
+    var clock = Calendar.current.startOfDay(for: t0) + 12 * 3600, sent: [String] = []
+    let monitor = fakeMonitor(defaults, now: { clock })
+    monitor.onUpdate = { sent.append($0.tag) }
+    func check(_ tag: String, manual: Bool = false) async {
+        await monitor.checkForUpdate(manual: manual, current: "9.0.0") { ReleaseFeed.Release(tag: tag, notes: "", assets: []) }
+    }
+    await check("v9.1.0")
+    equal("연결하기 전에는 알리지 않는다", sent, [])
+    monitor.prefs = Prefs(account: "dana", owner: "maple-works", watchReleases: false)
+    monitor.stop()
+    await check("v9.0.0")
+    equal("같은 판이면 알리지 않는다", sent, [])
+    await check("v9.1.0")
+    await check("v9.1.0")
+    monitor.announceUpdate()
+    equal("새 판은 한 번만 알린다", sent, ["v9.1.0"])
+    equal("앱을 다시 켜도 기억한다", Prefs.load(defaults).announcedUpdate, "v9.1.0")
+
+    monitor.prefs.quiet = QuietHours(enabled: true, start: 11 * 60, end: 13 * 60)
+    await check("v9.2.0")
+    equal("알림을 끄는 시간대에는 보내지 않는다", sent, ["v9.1.0"])
+    clock += 3600
+    monitor.announceUpdate()
+    equal("그 시간이 끝나면 보낸다", sent, ["v9.1.0", "v9.2.0"])
+
+    monitor.prefs.notify = false
+    await check("v9.3.0")
+    equal("알림을 껐으면 보내지 않는다", sent.count, 2)
+    await check("v9.3.0", manual: true)
+    monitor.prefs.notify = true
+    monitor.announceUpdate()
+    equal("직접 눌러 찾은 판은 알리지 않는다", sent.count, 2)
+    let banner = ReleaseFeed.Release(tag: "v9.3.0", notes: "", assets: []).banner
+    equal("알림의 글", [banner.id, banner.title], ["update", "CI Glance 새 판: 9.3.0"])
+}

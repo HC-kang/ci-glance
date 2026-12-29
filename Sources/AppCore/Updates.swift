@@ -1,5 +1,14 @@
 import Foundation
 
+extension ReleaseFeed.Release {
+    /// 누르면 업데이트하는 화면을 여는 알림. 새 판의 알림이 앞 판의 것을 바꾼다.
+    static let bannerID = "update"
+    var banner: Banner {
+        Banner(id: Self.bannerID, title: L("CI Glance 새 판: \(version)", "CI Glance \(version) is available"),
+               body: L("누르면 업데이트할 수 있는 화면을 엽니다.", "Click to open the update screen."))
+    }
+}
+
 extension Monitor {
     enum Update: Equatable {
         case none, checking, upToDate
@@ -41,6 +50,9 @@ extension Monitor {
             // 기다리는 사이에 설치가 시작됐으면 그 상태를 덮지 않는다.
             if update.isInstalling { return }
             update = Updater.isNewer(release.tag, than: current) ? .available(release) : .upToDate
+            // 직접 눌러 찾은 판은 이미 화면에서 보았다.
+            if manual, update.release != nil { prefs.announcedUpdate = release.tag }
+            announceUpdate()
         } catch {
             if update.isInstalling { return }
             update = manual ? .failed(Self.message(error, checking: true), nil) : before

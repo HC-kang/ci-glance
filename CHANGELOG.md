@@ -2,6 +2,14 @@
 
 판 번호는 `VERSION`을 따른다. `vX.Y.Z` 태그를 올리면 릴리스 zip과 SHA-256 값이 만들어진다.
 
+## [0.10.1]
+
+- 새 판이 나오면 macOS 알림을 판마다 한 번 보낸다. 누르면 설정의 「일반」이 열려 바로 업데이트할 수 있다. 0.10.1을 설치하면 그다음 판부터 알림이 온다.
+
+### English
+
+- The app now sends one macOS notification for each new version. Click it to open Settings > General and update. Once 0.10.1 is installed, you are notified about the versions that follow.
+
 ## [0.10.0]
 
 - 설정을 「일반」, 「계정」, 「실행」, 「환경」, 「알림」으로 나눈다. 앱의 판과 업데이트는 「일반」의 맨 위에 있다.
