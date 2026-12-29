@@ -88,3 +88,9 @@
 
 - 사용자가 알림을 누르면 사라지기만 한다고 알렸다. 링크는 브라우저에 열렸지만, 같은 순간 usernoted가 이 앱을 앞으로 가져와(`Bringing app … front for response`) 브라우저를 덮었다. 창이 없는 앱이라 아무 일도 없어 보였다. 창이 없는 메뉴 막대 앱이 알림에서 다른 앱을 열 때는 이 앱이 활성화된 뒤에 연다.
 - 원인은 `log show --info`에서 `com.apple.launchservices:open`과 `SLPSetFrontProcess`의 순서로 확인했다.
+
+## 중복 정리 (2026-12-26)
+
+- 같이 쓰는 자리: 두 줄의 뼈대는 `RowFrame`, 알림의 글은 `Banner`(Domain)와 보내기는 `Notifier`, 토큰 없는 GET은 `PublicFeed`, 레포나 실행을 여섯 개씩 읽는 일은 `Monitor.inBatches`, 오류를 문제로 바꾸는 일은 `Monitor.Trouble(_:)`, 목록과 알림의 범위는 `RunFilter`다. 새 화면이나 요청을 더할 때 먼저 본다.
+- 일부러 합치지 않은 것: `GH.run`과 `Updater.unzip`의 `Process`(`check-read-only.sh`가 파일마다 따로 검사한다), `refreshRuns`의 요청 창(하나 끝날 때마다 다음 것을 보낸다. 배포 잡은 여섯 개마다 화면을 고친다), 팀 ID와 번들 ID를 다시 적은 `package.sh`(앱 코드의 값이 틀려도 잡아야 한다).
+- 리팩터링은 고친 앱과 고치기 전 앱을 같은 순간에 데모로 띄워 창 그림을 픽셀로 비교하고, `orca computer`로 같은 순서를 눌러 접근성 글을 비교했다. 스크롤 막대의 길이는 같은 앱끼리도 가끔 다르다(LazyVStack이 높이를 어림한다).

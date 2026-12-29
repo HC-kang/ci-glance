@@ -2,13 +2,10 @@ import Foundation
 
 extension Run {
     var shortTitle: String {
-        let prefix = "Merge pull request #"
-        guard title.hasPrefix(prefix) else { return title }
-        let parts = title.dropFirst(prefix.count).components(separatedBy: " from ")
-        guard parts.count == 2, Int(parts[0]) != nil, !parts[1].isEmpty else { return title }
+        guard let merge = MergeTitle(title), let source = merge.source else { return title }
         // 같은 조직의 브랜치면 줄마다 같은 조직 이름을 뺀다. 포크는 남긴다.
         let owner = (url?.pathComponents.dropFirst().first ?? "") + "/"
-        return "#\(parts[0])  \(parts[1].hasPrefix(owner) ? String(parts[1].dropFirst(owner.count)) : parts[1])"
+        return "#\(merge.number)  \(source.hasPrefix(owner) ? String(source.dropFirst(owner.count)) : source)"
     }
 }
 
@@ -41,7 +38,7 @@ struct RunList {
             let states = moreStates.map(\.label).joined(separator: ", ")
             return open ? L("\(states) 접기", "Hide more: \(states)") : L("\(states) 더 보기", "Show more: \(states)")
         case .active: return L("도는 중과 차례 대기", "Running and queued")
-        case .pending: return L("배포 대기", "Ready to deploy")
+        case .pending: return RunState.deployPending.label
         case .moreGaps: return open ? L("운영에 안 나간 변경 접기", "Hide more not in production") : L("운영에 안 나간 변경 더 보기", "Show more not in production")
         case .ignored: return L("배포와 상관없는 경로만 바뀐 레포", "Only changes that need no deploy")
         }
@@ -62,12 +59,15 @@ struct RunList {
         }
     }
 
+    /// 운영 배포를 판정한 브랜치를 나타내는 「레포/브랜치」.
+    static func coverKey(repo: String, branch: String) -> String { "\(repo)/\(branch)" }
+
     /// 「배포 대기」 실행 중 레포 묶음이 대신 알리는 것을 뺀다. 운영 배포를 판정하지 못하는 레포의 것은 남긴다.
     static func listed(_ items: [Status.Item], covered: Set<String>) -> [Status.Item] {
-        covered.isEmpty ? items : items.filter { $0.state != .deployPending || !covered.contains("\($0.run.repo)/\($0.run.branch)") }
+        covered.isEmpty ? items : items.filter { $0.state != .deployPending || !covered.contains(coverKey(repo: $0.run.repo, branch: $0.run.branch)) }
     }
 
-    /// `covered`는 운영 배포를 판정한 「레포/브랜치」다.
+    /// `covered`는 운영 배포를 판정한 브랜치의 `coverKey`다.
     init(_ all: [Status.Item], gaps: [Gap] = [], covered: Set<String> = [], expanded: Set<Group>, query: String = "",
          limit: Int = historyLimit) {
         let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
@@ -77,12 +77,12 @@ struct RunList {
                 terms.allSatisfy { term in fields.contains { $0.localizedCaseInsensitiveContains(term) } }
             }
             rows = gaps.filter { gap in
-                matches([gap.repo, gap.branch, gap.environment, L("운영 대기", "Overdue"), gap.reviewed ? L("확인함", "Reviewed") : ""]
+                matches([gap.repo, gap.branch, gap.environment, Term.overdue, gap.reviewed ? Term.reviewed : ""]
                     + gap.landings.flatMap { [$0.label, $0.title] })
             }.map(Row.gap)
             rows += all.filter { item in
                 let run = item.run
-                return matches([run.repo, run.branch, run.workflow, run.title, item.state.label, item.reviewed ? L("확인함", "Reviewed") : ""])
+                return matches([run.repo, run.branch, run.workflow, run.title, item.state.label, item.reviewed ? Term.reviewed : ""])
             }.map(Row.run)
             omitted = 0
             return
@@ -97,8 +97,8 @@ struct RunList {
         moreStates = [RunState.failed, .undeployed, .waiting].filter { state in
             rest.contains { $0.state == state }
         }
-        append(rest, group: .more, expanded: expanded)
-        append(attention.filter(\.isActive), group: .active, expanded: expanded)
+        append(rest.map(Row.run), group: .more, expanded: expanded)
+        append(attention.filter(\.isActive).map(Row.run), group: .active, expanded: expanded)
         let firstGap = rows.count
         let open = gaps.filter { !$0.reviewed }
         let needed = open.filter { !$0.ignorable }
@@ -109,16 +109,12 @@ struct RunList {
         let firstRecent = rows.count
         let pending = history.filter { $0.state == .deployPending }
         if pending.count > 1 {
-            append(pending, group: .pending, expanded: expanded)
+            append(pending.map(Row.run), group: .pending, expanded: expanded)
             rows += history.filter { $0.state != .deployPending }.map(Row.run)
         } else {
             rows += history.map(Row.run)
         }
         if !history.isEmpty { recentStart = rows[firstRecent].id }
-    }
-
-    private mutating func append(_ items: [Status.Item], group: Group, expanded: Set<Group>) {
-        append(items.map(Row.run), group: group, expanded: expanded)
     }
 
     private mutating func append(_ items: [Row], group: Group, expanded: Set<Group>) {

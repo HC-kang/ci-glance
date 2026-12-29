@@ -33,18 +33,20 @@ struct Prefs: Codable, Equatable {
         var subtitle: String { "\(workflow) (\(line.isPullRequest ? "PR" : L("PR 외", "not PR")))" }
     }
     private(set) var hiddenByOwner: [String: [HiddenLine]] = [:]
-    var hidden: [HiddenLine] { hiddenByOwner[owner.lowercased()] ?? [] }
+    private(set) var hidden: [HiddenLine] {
+        get { hiddenByOwner[owner.lowercased()] ?? [] }
+        set { hiddenByOwner[owner.lowercased()] = newValue.isEmpty ? nil : newValue }
+    }
     var hiddenKeys: Set<Status.Line> { Set(hidden.map(\.line)) }
 
     mutating func hide(_ run: Run) {
         let line = Status.Line(run)
         guard !owner.isEmpty, !hiddenKeys.contains(line) else { return }
-        hiddenByOwner[owner.lowercased(), default: []].insert(.init(line: line, workflow: run.workflow), at: 0)
+        hidden.insert(.init(line: line, workflow: run.workflow), at: 0)
     }
 
     mutating func restore(_ line: Status.Line) {
-        let rest = hidden.filter { $0.line != line }
-        hiddenByOwner[owner.lowercased()] = rest.isEmpty ? nil : rest
+        hidden.removeAll { $0.line == line }
     }
 
     mutating func pruneReviews(at now: Date) {
@@ -91,7 +93,7 @@ struct Prefs: Codable, Equatable {
     }
 
     static func isOwner(_ text: String) -> Bool {
-        !text.isEmpty && !text.hasPrefix("-") && text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_".contains($0)) }
+        !text.isEmpty && !text.hasPrefix("-") && text.isASCIIName(allowing: "-_")
     }
 
     // MARK: - 저장

@@ -28,6 +28,8 @@ func gapTests() {
     let direct = gap([commit("abcdef1234", ["p0"], "바로 올린다")])!
     equal("PR 없이 올린 커밋은 커밋 번호로 보인다", [direct.landings[0].label, direct.landings[0].url?.lastPathComponent], ["abcdef1", "abcdef1234"])
     equal("제목의 괄호를 PR로 잘못 읽지 않는다", Gap.landing(commit("a", [], "값을 고친다 (#초안)")).number, nil)
+    equal("병합이 늦어진 알림은 가장 오래 기다린 것을 쓴다", two.overdueBanner(days: 2), Banner(id: two.reviewKey, title: "운영에 안 나간 변경: orchard-api",
+          body: "#7 쿠폰을 합친다\n병합한 지 2일이 지났지만 prod에 배포되지 않았습니다.", url: two.url))
     check("앞선 커밋이 없으면 만들지 않는다", gap([]) == nil && gap(merged, status: "behind", ahead: 0) == nil)
 
     equal("정한 날이 지나기 전과 뒤", [86_399, 86_400].map { direct.isOverdue(days: 1, now: t0 + $0) }, [false, true])
@@ -96,12 +98,9 @@ func gapTests() {
 /// 가짜 GitHub으로 배포 기록을 읽는 것부터 알림까지 본다.
 @MainActor
 func releaseTests() async {
-    let suite = "ci-glance-release-tests"
-    let defaults = UserDefaults(suiteName: suite)!
-    defaults.removePersistentDomain(forName: suite)
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let (defaults, clean) = scratchDefaults("release")
+    defer { clean() }
     var clock = t0
-    func iso(_ date: Date) -> String { ISO8601DateFormatter().string(from: date) }
     var pushed = t0, environments = ["dev", "prod"], broken: (part: String, status: Int)?, files = "src/a.ts"
     /// 새것부터: 번호, 커밋, ref, 상태.
     var history: [(id: Int, sha: String, ref: String, state: String)] = [(2, "p2", "main", "waiting"), (1, "p1", "main", "success")]
@@ -115,10 +114,7 @@ func releaseTests() async {
         FakeGitHub.reset { request in
             let path = request.url!.path
             if let broken, path.contains(broken.part) { return .init(status: broken.status) }
-            func tagged(_ body: String) -> FakeGitHub.Reply {
-                let tag = "\"\(body.hashValue)\""
-                return request.value(forHTTPHeaderField: "If-None-Match") == tag ? .init(status: 304) : .init(headers: ["ETag": tag], body: body)
-            }
+            func tagged(_ body: String) -> FakeGitHub.Reply { FakeGitHub.tagged(request, body) }
             if path == "/user" { return .init(body: #"{"login":"dana"}"#) }
             if path.hasSuffix("/repos") {
                 return .init(body: #"[{"name":"orchard-api","default_branch":"develop","pushed_at":"\#(iso(pushed))"}]"#)
@@ -151,8 +147,7 @@ func releaseTests() async {
             return .init(body: "{\"workflow_runs\":[\(list.joined(separator: ","))]}")
         }
     }
-    let monitor = Monitor(defaults: defaults, now: { clock }, token: { _ in "secret-token" }, makeClient: FakeGitHub.client)
-    monitor.fetchIncidents = { [] }
+    let monitor = fakeMonitor(defaults, now: { clock })
     var notices: [String] = []
     monitor.onOverdue = { notices += $0.map(\.id) }
     monitor.prefs = Prefs(account: "dana", owner: "maple-works")

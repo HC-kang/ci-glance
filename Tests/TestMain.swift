@@ -55,3 +55,21 @@ func makeRun(_ number: Int, _ conclusion: String?, status: String? = nil, repo: 
 func makeJob(_ name: String, _ conclusion: String?) -> Job {
     Job(id: name.hashValue, name: name, status: conclusion == nil ? "in_progress" : "completed", conclusion: conclusion)
 }
+
+func iso(_ date: Date) -> String { ISO8601DateFormatter().string(from: date) }
+
+/// 시험에만 쓰는 빈 설정. 시험이 끝나면 `clean`으로 지운다.
+func scratchDefaults(_ name: String) -> (defaults: UserDefaults, clean: () -> Void) {
+    let suite = "ci-glance-\(name)-tests", defaults = UserDefaults(suiteName: suite)!
+    let clean = { defaults.removePersistentDomain(forName: suite) }
+    clean()
+    return (defaults, clean)
+}
+
+/// 가짜 GitHub에 붙은 모니터. 상태 페이지도 부르지 않는다.
+@MainActor
+func fakeMonitor(_ defaults: UserDefaults, now: @escaping () -> Date, token: @escaping () -> String = { "secret-token" }) -> Monitor {
+    let monitor = Monitor(defaults: defaults, now: now, token: { _ in token() }, makeClient: FakeGitHub.client)
+    monitor.fetchIncidents = { [] }
+    return monitor
+}

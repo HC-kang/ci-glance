@@ -7,6 +7,18 @@ final class Monitor: ObservableObject {
     /// 사용자가 무엇을 해야 하는지가 서로 다른 연결 문제.
     enum Trouble: Equatable {
         case token(TokenError), unauthorized, sso(URL?), offline, limited(until: Date), server(Int), ownerDenied
+
+        init(_ error: Error) {
+            switch error {
+            case let error as TokenError: self = .token(error)
+            case APIError.unauthorized: self = .unauthorized
+            case let APIError.sso(url): self = .sso(url)
+            case let APIError.limited(until): self = .limited(until: until)
+            case let APIError.server(code): self = .server(code)
+            case APIError.denied: self = .ownerDenied
+            default: self = .offline
+            }
+        }
     }
 
     struct Watched {
@@ -140,19 +152,26 @@ final class Monitor: ObservableObject {
 
     // MARK: - 화면이 읽는 값
 
+    private var picked: [Watched] { watched.values.filter(isPicked) }
+
+    /// 화면에서 고른 범위. 목록과 알림이 같이 쓴다.
+    private func filter(since: Date = .distantPast) -> RunFilter {
+        RunFilter(branches: prefs.branches, mineOnly: prefs.mineOnly, login: login, hidden: prefs.hiddenKeys, since: since)
+    }
+
+    private func judge(_ runs: [Run], reviews: [String: Date] = [:]) -> [Status.Item] {
+        var jobs: [Int: [Job]] = [:]
+        for run in runs { jobs[run.id] = deployJobs[RunKey(run)] }
+        return Status.items(runs, jobs: jobs, rule: prefs.deployRule, reviews: reviews)
+    }
+
     /// 지켜보는 레포의 실행. 거르기는 상태를 정한 뒤에 한다. 먼저 거르면 남이 고친 브랜치가 실패로 남는다.
     var items: [Status.Item] {
         let date = now()
         if let cache = itemCache, cache.made <= date, date <= cache.expires { return cache.items }
         let window = Double(prefs.windowDays) * 86_400
-        let filter = RunFilter(branches: prefs.branches, mineOnly: prefs.mineOnly, login: login,
-                               since: date.addingTimeInterval(-window))
-        let runs = watched.values.filter(isPicked).flatMap(\.runs)
-        var jobs: [Int: [Job]] = [:]
-        for run in runs { jobs[run.id] = deployJobs[RunKey(run)] }
-        let hidden = prefs.hiddenKeys
-        let result = Status.items(runs, jobs: jobs, rule: prefs.deployRule, reviews: prefs.reviews)
-            .filter { filter.accepts($0.run) && (hidden.isEmpty || !hidden.contains(Status.Line($0.run))) }
+        let filter = filter(since: date.addingTimeInterval(-window))
+        let result = judge(picked.flatMap(\.runs), reviews: prefs.reviews).filter { filter.accepts($0.run) }
         // 서버가 304를 돌려줘도 기간을 벗어난 실행은 다음 조회에서 빠져야 한다.
         let first = result.lazy.filter { $0.run.isCompleted }.map { $0.run.updatedAt }.min()
         itemCache = (date, first?.addingTimeInterval(window) ?? .distantFuture, result)
@@ -172,11 +191,11 @@ final class Monitor: ObservableObject {
         if let gapCache { return gapCache }
         let names = Prefs.list(prefs.releaseEnvironments), ignore = Prefs.list(prefs.releaseIgnore)
         var gaps: [Gap] = [], covered = Set<String>()
-        for state in watched.values where isPicked(state) {
+        for state in picked {
             let name = state.repo.name
             guard let release = releases[name] else { continue }
             gaps += release.gaps(repo: name, environments: names, ignore: ignore)
-            if release.isJudged { for track in release.tracks.values where track.isJudged { covered.insert("\(name)/\(track.branch)") } }
+            if release.isJudged { for track in release.tracks.values where track.isJudged { covered.insert(RunList.coverKey(repo: name, branch: track.branch)) } }
         }
         for index in gaps.indices { gaps[index].reviewed = prefs.reviews[gaps[index].reviewKey] != nil }
         // 오래 기다린 것부터. 셀 수 없는 것은 끝에 둔다.
@@ -187,16 +206,11 @@ final class Monitor: ObservableObject {
     }
 
     var gaps: [Gap] {
-        allGaps.gaps.filter(accepts)
+        allGaps.gaps.filter(filter().accepts)
     }
-    /// 운영 배포를 판정한 「레포/브랜치」. 이 브랜치의 「배포 대기」는 레포 묶음이 대신한다.
+    /// 운영 배포를 판정한 브랜치의 `RunList.coverKey`. 이 브랜치의 「배포 대기」는 레포 묶음이 대신한다.
     var coveredBranches: Set<String> { allGaps.covered }
     var reviewedGaps: [Gap] { gaps.filter(\.reviewed) }
-
-    private func accepts(_ gap: Gap) -> Bool {
-        (prefs.branches.isEmpty || prefs.branches.contains(gap.branch))
-            && (!prefs.mineOnly || gap.people.contains(login.lowercased()))
-    }
 
     /// 브랜치의 끝 커밋이 운영에 안 나간 까닭이 되는 실행. 승인 대기, 도는 중, 실패, 배포를 건너뜀 순으로 하나만 고른다.
     /// 운영에 배포하던 워크플로를 알면 그 워크플로만 본다. 모르면 배포를 건너뛴 실행만 까닭으로 본다.
@@ -214,10 +228,7 @@ final class Monitor: ObservableObject {
 
     /// 목록의 기간과 필터에 걸리지 않게 레포의 실행에서 바로 찾는다. 같은 커밋을 다시 배포했으면 그 실행만 남는다.
     private func headItems(_ gap: Gap) -> [Status.Item] {
-        let runs = (watched[gap.repo]?.runs ?? []).filter { $0.branch == gap.branch && !$0.isPullRequest }
-        var jobs: [Int: [Job]] = [:]
-        for run in runs { jobs[run.id] = deployJobs[RunKey(run)] }
-        return Status.items(runs, jobs: jobs, rule: prefs.deployRule).filter { $0.isCurrent && $0.run.sha == gap.head }
+        judge((watched[gap.repo]?.runs ?? []).filter { $0.branch == gap.branch && !$0.isPullRequest }).filter { $0.isCurrent && $0.run.sha == gap.head }
     }
 
     func isOverdue(_ gap: Gap) -> Bool { gap.isOverdue(days: prefs.releaseDays, now: now()) }
@@ -231,11 +242,11 @@ final class Monitor: ObservableObject {
     /// 운영 배포를 읽지 못한 레포. 앞서 읽은 것이 있으면 목록에는 남아 있다.
     var unsureReleases: [String] {
         guard prefs.watchReleases else { return [] }
-        return watched.values.filter { isPicked($0) && !$0.denied && releases[$0.repo.name]?.failures ?? 0 >= 2 }.map(\.repo.name).sorted()
+        return picked.filter { !$0.denied && releases[$0.repo.name]?.failures ?? 0 >= 2 }.map(\.repo.name).sorted()
     }
     /// 운영 배포를 판정한 레포와, 운영 배포 기록이 없는 레포의 수.
     var releaseCounts: (judged: Int, none: Int) {
-        let states = watched.values.filter(isPicked).compactMap { releases[$0.repo.name] }.filter { $0.environments != nil && $0.failures == 0 }
+        let states = picked.compactMap { releases[$0.repo.name] }.filter { $0.environments != nil && $0.failures == 0 }
         let judged = states.filter(\.isJudged).count
         return (judged, states.count - judged)
     }
@@ -250,12 +261,12 @@ final class Monitor: ObservableObject {
         for branch in prefs.branches where count[branch] == nil { count[branch] = [] }
         return count.sorted { ($0.value.count, $1.key) > ($1.value.count, $0.key) }.map(\.key)
     }
-    var deniedRepos: [String] { watched.filter { $0.value.denied && isPicked($0.value) }.keys.sorted() }
-    var pickedCount: Int { watched.values.filter(isPicked).count }
+    var deniedRepos: [String] { picked.filter(\.denied).map(\.repo.name).sorted() }
+    var pickedCount: Int { picked.count }
 
     /// 지금 보이는 것을 새 정보로 믿으면 안 되는가.
     var isLost: Bool {
-        let picked = watched.values.filter(isPicked)
+        let picked = picked
         if !picked.isEmpty, picked.allSatisfy({ $0.denied || isUnsure($0) }) { return true }
         switch trouble {
         case .token, .unauthorized, .sso, .ownerDenied: return true
@@ -265,7 +276,7 @@ final class Monitor: ObservableObject {
     }
 
     var isLoading: Bool {
-        !listLoaded || watched.values.contains { isPicked($0) && $0.checkedAt == nil && $0.failures + $0.denials == 0 }
+        !listLoaded || picked.contains { $0.checkedAt == nil && $0.failures + $0.denials == 0 }
     }
 
     /// 다시 볼 때가 한참 지났는데 새로 확인하지 못한 레포. 다른 레포의 답이 와도 이 레포의 정보는 낡았다.
@@ -327,8 +338,17 @@ final class Monitor: ObservableObject {
         tokenRetried = false
         isChecking = true
         for name in watched.keys { watched[name]?.triedAt = nil }
-        for name in releases.keys { releases[name]?.triedAt = nil }
+        recheckReleases()
         start()
+    }
+
+    private func recheckReleases() {
+        for name in releases.keys { releases[name]?.triedAt = nil }
+    }
+
+    private func forget(repo: String) {
+        memory.forget(repo: repo)
+        overdueMemory.forget(repo: repo)
     }
 
     private func reset() {
@@ -354,7 +374,7 @@ final class Monitor: ObservableObject {
         if old.repos != prefs.repos { needsJobCleanup = true }
         if old.releaseRule != prefs.releaseRule {
             overdueMemory = OverdueMemory()
-            for name in releases.keys { releases[name]?.triedAt = nil }
+            recheckReleases()
         }
         guard !isDemo else { return }
         prefs.save(defaults)
@@ -363,8 +383,7 @@ final class Monitor: ObservableObject {
         } else if old.repos != prefs.repos {
             for (name, state) in watched where !isPicked(state) {
                 watched[name] = Watched(repo: state.repo)
-                memory.forget(repo: name)
-                overdueMemory.forget(repo: name)
+                forget(repo: name)
             }
             start()
         }
@@ -423,41 +442,26 @@ final class Monitor: ObservableObject {
     private func contact() { lastContact = now() }
 
     private func handle(_ error: Error) {
-        let time = now()
+        func pause(_ seconds: TimeInterval) {
+            trouble = Trouble(error)
+            waitUntil = now().addingTimeInterval(seconds)
+        }
         // 다음 순환이 GitHub의 답을 실제로 받아야 문제가 풀린 것으로 본다.
         listTriedAt = .distantPast
         switch error {
-        case let error as TokenError:
-            trouble = .token(error)
-            waitUntil = time.addingTimeInterval(60)
+        case APIError.cancelled: break
+        case is TokenError: pause(60)
         case APIError.unauthorized:
             client = nil
-            if tokenRetried {
-                trouble = .unauthorized
-                waitUntil = time.addingTimeInterval(300)
-            } else {
-                // `gh`가 토큰을 새로 받았을 수 있다. 다음 차례에 한 번 다시 읽는다.
-                tokenRetried = true
-            }
-        case let APIError.sso(url):
-            trouble = .sso(url)
-            waitUntil = time.addingTimeInterval(300)
+            // `gh`가 토큰을 새로 받았을 수 있다. 다음 차례에 한 번 다시 읽는다.
+            if tokenRetried { pause(300) } else { tokenRetried = true }
+        case APIError.sso, APIError.denied: pause(300)
         case let APIError.limited(until):
-            trouble = .limited(until: until)
+            trouble = Trouble(error)
             waitUntil = until
-        case let APIError.server(code):
-            networkFailures += 1
-            trouble = .server(code)
-            waitUntil = time.addingTimeInterval(Schedule.backoff(failures: networkFailures))
-        case APIError.denied:
-            trouble = .ownerDenied
-            waitUntil = time.addingTimeInterval(300)
-        case APIError.cancelled:
-            break
         default:
             networkFailures += 1
-            trouble = .offline
-            waitUntil = time.addingTimeInterval(Schedule.backoff(failures: networkFailures))
+            pause(Schedule.backoff(failures: networkFailures))
         }
     }
 
@@ -468,6 +472,39 @@ final class Monitor: ObservableObject {
             throw APIError.limited(until: rate?.reset ?? now().addingTimeInterval(60))
         }
         return factor
+    }
+
+    /// 여섯 개씩 함께 읽고 하나 끝날 때마다 `done`을 부른다. 그것 하나만 읽지 못했으면 값이 nil이고, 연결 문제면 던진다.
+    private func inBatches<Item: Sendable, Value: Sendable>(
+        _ items: [Item], _ client: GitHubClient, generation: Int, read: @escaping @Sendable (Item) async throws -> Value,
+        done: (Item, Value?) -> Void, afterBatch: () -> Void = {}
+    ) async throws {
+        for start in stride(from: 0, to: items.count, by: 6) {
+            _ = try await slowdown(client)
+            try await withThrowingTaskGroup(of: (Item, Result<Value, Error>).self) { group in
+                for item in items[start..<min(start + 6, items.count)] {
+                    group.addTask {
+                        do { return (item, .success(try await read(item))) } catch { return (item, .failure(error)) }
+                    }
+                }
+                for try await (item, result) in group {
+                    try stillCurrent(generation)
+                    switch result {
+                    case let .success(value):
+                        contact()
+                        done(item, value)
+                    case let .failure(error):
+                        guard (error as? APIError)?.isLocal == true else { throw error }
+                        done(item, nil)
+                    }
+                }
+            }
+            afterBatch()
+        }
+    }
+
+    private func recentlyPushedFirst(_ a: Watched, _ b: Watched) -> Bool {
+        (a.repo.pushedAt ?? .distantPast) > (b.repo.pushedAt ?? .distantPast)
     }
 
     // MARK: - 레포 목록
@@ -488,7 +525,7 @@ final class Monitor: ObservableObject {
                 listTags[number] = page.etag
                 listPartial[number] = page.partial
             }
-            if (listPages[number]?.count ?? 0) < 100 { break }
+            if (listPages[number]?.count ?? 0) < GitHubClient.pageSize { break }
             number += 1
         }
         listPages = listPages.filter { $0.key <= number }
@@ -502,8 +539,7 @@ final class Monitor: ObservableObject {
             watched[name] = nil
             releases[name] = nil
             gapCache = nil
-            memory.forget(repo: name)
-            overdueMemory.forget(repo: name)
+            forget(repo: name)
         }
         for repo in repos where watched[repo.name]?.repo != repo {
             watched[repo.name, default: Watched(repo: repo)].repo = repo
@@ -532,8 +568,7 @@ final class Monitor: ObservableObject {
         let owner = prefs.owner
         let factor = try await slowdown(client)
         // 최근에 push된 레포를 먼저 본다.
-        var queue = watched.values.filter { isDue($0, factor: factor) }
-            .sorted { ($0.repo.pushedAt ?? .distantPast) > ($1.repo.pushedAt ?? .distantPast) }[...]
+        var queue = watched.values.filter { isDue($0, factor: factor) }.sorted(by: recentlyPushedFirst)[...]
         try await withThrowingTaskGroup(of: (String, Result<GitHubClient.Page<[Run]>?, Error>).self) { group in
             func fetch(_ name: String, _ etag: String?) -> @Sendable () async -> (String, Result<GitHubClient.Page<[Run]>?, Error>) {
                 {
@@ -596,12 +631,10 @@ final class Monitor: ObservableObject {
 
     private func announce(_ alerts: [RunAlert]) {
         // observe는 숨긴 줄기도 갱신한다. 복원해도 예전 실패를 새로 알리지 않는다.
-        let hidden = prefs.hiddenKeys
-        let filter = RunFilter(branches: prefs.branches, mineOnly: prefs.mineOnly, login: login)
-        let wanted = alerts.filter { filter.accepts($0.run) && (hidden.isEmpty || !hidden.contains(Status.Line($0.run))) }
+        let filter = filter()
+        let wanted = alerts.filter { filter.accepts($0.run) }
         guard prefs.notify, !wanted.isEmpty, !prefs.quiet.contains(now()) else { return }
-        let failed = wanted.compactMap { alert in if case let .failed(run, _) = alert { return run } else { return nil } }
-        let rest = wanted.filter { if case .failed = $0 { return false } else { return true } }
+        let failed = wanted.filter(\.isFailure).map(\.run), rest = wanted.filter { !$0.isFailure }
         if !rest.isEmpty { onAlert(rest) }
         guard !failed.isEmpty else { return }
         // 실행을 확인하는 순환을 막지 않게 따로 읽고, 읽는 대로 하나씩 보낸다.
@@ -625,7 +658,7 @@ final class Monitor: ObservableObject {
             group.addTask { (try? await client.jobs(owner: owner, repo: run.repo, run: run.id)) ?? [] }
             group.addTask { try? await Task.sleep(for: .seconds(detailWait)); return [] }
             defer { group.cancelAll() }
-            return (await group.next() ?? []).filter { RunState.failures.contains($0.conclusion ?? "") }
+            return (await group.next() ?? []).filter { RunState.isFailure($0.conclusion) }
         }
     }
 
@@ -664,30 +697,14 @@ final class Monitor: ObservableObject {
         }
         .sorted { ($0.isCurrent ? 1 : 0, $0.run.startedAt) > ($1.isCurrent ? 1 : 0, $1.run.startedAt) }
         .prefix(30).map(\.run)
-        for start in stride(from: 0, to: wanted.count, by: 6) {
-            _ = try await slowdown(client)
-            try await withThrowingTaskGroup(of: (Run, Result<[Job], Error>).self) { group in
-                for run in wanted[start..<min(start + 6, wanted.count)] {
-                    group.addTask {
-                        do { return (run, .success(try await client.jobs(owner: owner, repo: run.repo, run: run.id))) }
-                        catch { return (run, .failure(error)) }
-                    }
-                }
-                for try await (run, result) in group {
-                    try stillCurrent(generation)
-                    switch result {
-                    case let .success(jobs):
-                        contact()
-                        itemCache = nil
-                        deployJobs[RunKey(run)] = jobs
-                        deployFailures[RunKey(run)] = nil
-                    case .failure(APIError.denied), .failure(APIError.server), .failure(APIError.badData):
-                        deployFailures[RunKey(run)] = now()
-                    case let .failure(error):
-                        throw error
-                    }
-                }
-            }
+        try await inBatches(wanted, client, generation: generation) { run in
+            try await client.jobs(owner: owner, repo: run.repo, run: run.id)
+        } done: { run, jobs in
+            deployFailures[RunKey(run)] = jobs == nil ? now() : nil
+            guard let jobs else { return }
+            itemCache = nil
+            deployJobs[RunKey(run)] = jobs
+        } afterBatch: {
             objectWillChange.send()
         }
     }
@@ -716,39 +733,21 @@ final class Monitor: ObservableObject {
         let rule = ReleaseState.Rule(environments: Prefs.list(prefs.releaseEnvironments), branches: Prefs.list(prefs.manualBranches))
         let date = now()
         // 한 순환에 12개만 읽어 실행 확인과 알림이 밀리지 않게 한다.
-        let due = watched.values.filter { state in
-            isPicked(state) && !state.denied
+        let due = picked.filter { state in
+            !state.denied
                 && releases[state.repo.name]?.triedAt.map { date.timeIntervalSince($0) >= releaseInterval(state) * factor } ?? true
         }
-        .sorted { ($0.repo.pushedAt ?? .distantPast) > ($1.repo.pushedAt ?? .distantPast) }.prefix(12).map(\.repo)
+        .sorted(by: recentlyPushedFirst).prefix(12).map(\.repo)
         guard !due.isEmpty else { return }
         let before = (gaps, unsureReleases, coveredBranches)
-        for start in stride(from: 0, to: due.count, by: 6) {
-            _ = try await slowdown(client)
-            try await withThrowingTaskGroup(of: (String, Result<ReleaseState, Error>).self) { group in
-                for repo in due[start..<min(start + 6, due.count)] {
-                    let old = releases[repo.name] ?? ReleaseState()
-                    group.addTask {
-                        do { return (repo.name, .success(try await old.refreshed(client, owner: owner, repo: repo, rule: rule, now: date))) }
-                        catch { return (repo.name, .failure(error)) }
-                    }
-                }
-                for try await (name, result) in group {
-                    try stillCurrent(generation)
-                    switch result {
-                    case var .success(state):
-                        contact()
-                        state.triedAt = now()
-                        state.failures = 0
-                        releases[name] = state
-                    case .failure(APIError.denied), .failure(APIError.server), .failure(APIError.badData):
-                        releases[name, default: ReleaseState()].triedAt = now()
-                        releases[name]?.failures += 1
-                    case let .failure(error):
-                        throw error
-                    }
-                }
-            }
+        let old = releases
+        try await inBatches(due, client, generation: generation) { repo in
+            try await (old[repo.name] ?? ReleaseState()).refreshed(client, owner: owner, repo: repo, rule: rule, now: date)
+        } done: { repo, fresh in
+            var state = fresh ?? releases[repo.name] ?? ReleaseState()
+            state.triedAt = now()
+            state.failures = fresh == nil ? state.failures + 1 : 0
+            releases[repo.name] = state
         }
         gapCache = nil
         if before != (gaps, unsureReleases, coveredBranches) { objectWillChange.send() }
@@ -758,11 +757,12 @@ final class Monitor: ObservableObject {
     private func announceOverdue() {
         guard prefs.watchReleases else { return }
         let overdue = Dictionary(grouping: allGaps.gaps.filter(isOverdue), by: \.repo)
+        let filter = filter()
         var crossed: [Gap] = []
         for (name, release) in releases where release.isJudged {
             let gaps = overdue[name] ?? []
             let new = overdueMemory.observe(repo: name, overdue: Set(gaps.map(\.id)))
-            crossed += gaps.filter { new.contains($0.id) && !$0.reviewed && accepts($0) }
+            crossed += gaps.filter { new.contains($0.id) && !$0.reviewed && filter.accepts($0) }
         }
         guard !crossed.isEmpty else { return }
         objectWillChange.send()
@@ -806,7 +806,7 @@ final class Monitor: ObservableObject {
             case nil:
                 // 펼쳐 둔 사이에 다시 돌린 실행이다.
                 await loadJobs(run, client)
-            case let .loaded(jobs) where due && (!run.isCompleted || jobs.contains { $0.status != "completed" }):
+            case let .loaded(jobs) where due && (!run.isCompleted || jobs.contains { !$0.isCompleted }):
                 await loadJobs(run, client)
             default: break
             }

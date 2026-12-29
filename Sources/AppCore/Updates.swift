@@ -7,6 +7,8 @@ extension Monitor {
         case installing(ReleaseFeed.Release)
         case failed(String, ReleaseFeed.Release?)
 
+        var isInstalling: Bool { if case .installing = self { return true } else { return false } }
+
         /// 목록에 띠로 보일 상태인가.
         var isNotice: Bool {
             switch self {
@@ -31,16 +33,16 @@ extension Monitor {
     /// 새 판이 있는지만 본다. 스스로 찾을 때 실패하면 알리지 않고 앞 상태를 둔다.
     func checkForUpdate(manual: Bool = false, current: String = Monitor.currentVersion,
                         latest: () async throws -> ReleaseFeed.Release = { try await ReleaseFeed.latest() }) async {
-        if case .installing = update { return }
+        if update.isInstalling { return }
         let before = update
         if manual { update = .checking }
         do {
             let release = try await latest()
             // 기다리는 사이에 설치가 시작됐으면 그 상태를 덮지 않는다.
-            if case .installing = update { return }
+            if update.isInstalling { return }
             update = Updater.isNewer(release.tag, than: current) ? .available(release) : .upToDate
         } catch {
-            if case .installing = update { return }
+            if update.isInstalling { return }
             update = manual ? .failed(Self.message(error, checking: true), nil) : before
         }
     }
@@ -49,10 +51,9 @@ extension Monitor {
     func installUpdate(over target: URL = Bundle.main.bundleURL,
                        trust: @escaping @Sendable (Updater.Signature) -> Bool = { $0.developerID },
                        fetch: @escaping (URL) async throws -> Data = { try await ReleaseFeed.fetch($0) }) async -> Bool {
-        guard let release = update.release else { return false }
-        if case .installing = update { return false }
-        // 격리된 위치에서 돌면 받기 전에 멈춘다.
-        if target.path.contains("/AppTranslocation/") {
+        guard let release = update.release, !update.isInstalling else { return false }
+        // 받기 전에 멈춘다.
+        if Updater.isTranslocated(target) {
             update = .failed(Self.message(UpdateError.translocated), release)
             return false
         }

@@ -203,10 +203,9 @@ struct Gap: Equatable, Identifiable {
         let lines = commit.message.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let first = lines.first ?? ""
         var result = Landing(sha: commit.sha, title: first, date: commit.date, login: commit.login, avatar: commit.avatar)
-        let prefix = "Merge pull request #"
-        if first.hasPrefix(prefix) {
-            result.number = Int(first.dropFirst(prefix.count).prefix(while: \.isNumber))
-            if result.number != nil, lines.count > 1 { result.title = lines[1] }
+        if let merge = MergeTitle(first) {
+            result.number = merge.number
+            if lines.count > 1 { result.title = lines[1] }
         } else if first.hasSuffix(")"), let open = first.range(of: " (#", options: .backwards),
                   let number = Int(first[open.upperBound...].dropLast()) {
             result.number = number

@@ -9,6 +9,14 @@ enum APIError: Error, Equatable {
     case server(Int)
     case badData
     case cancelled
+
+    /// 연결이나 토큰이 아니라 그 레포나 실행 하나만 읽지 못한 것인가.
+    var isLocal: Bool {
+        switch self {
+        case .denied, .server, .badData: return true
+        default: return false
+        }
+    }
 }
 
 /// GitHub API를 읽기만 한다. 이 파일 밖에서는 요청을 만들지 않는다(`scripts/check-read-only.sh`가 막는다).
@@ -19,7 +27,12 @@ actor GitHubClient {
         var etag: String?
         /// SSO 승인을 받지 않아 결과에서 빠진 조직이 있는가.
         var partial: Bool
+
+        func map<U>(_ change: (T) -> U) -> Page<U> { Page<U>(value: change(value), etag: etag, partial: partial) }
     }
+
+    /// GitHub이 한 쪽에 주는 가장 큰 수. 이보다 적게 오면 끝 쪽이다.
+    static let pageSize = 100
 
     struct Usage: Equatable {
         /// 지난 1시간에 보낸 요청 수와, 그중 한도를 쓴 수(304가 아닌 응답).
@@ -28,6 +41,7 @@ actor GitHubClient {
     }
 
     static let host = "api.github.com"
+    fileprivate static let userAgent = "ci-glance"
 
     private let token: String
     private let session: URLSession
@@ -58,11 +72,11 @@ actor GitHubClient {
         var names: [String] = [], seen = Set<String>()
         var number = 1, partial = false
         while true {
-            let result = try await page("/user/orgs", query: ["per_page": "100", "page": "\(number)"], as: [Account].self)!
+            let result = try await page("/user/orgs", query: ["per_page": "\(Self.pageSize)", "page": "\(number)"], as: [Account].self)!
             let previous = names.count
             for account in result.value where seen.insert(account.login).inserted { names.append(account.login) }
             partial = partial || result.partial
-            if result.value.count < 100 || previous == names.count { break }
+            if result.value.count < Self.pageSize || previous == names.count { break }
             number += 1
         }
         return Page(value: names, etag: nil, partial: partial)
@@ -71,15 +85,15 @@ actor GitHubClient {
     /// nil이면 바뀐 것이 없다(304).
     func repos(owner: String, isUser: Bool, page number: Int, etag: String?) async throws -> Page<[Repo]>? {
         // push한 순서로 받으면 쪽을 넘기는 사이에 순서가 바뀌어 빠지는 레포가 생긴다.
-        var query = ["per_page": "100", "sort": "full_name", "page": "\(number)"]
+        var query = ["per_page": "\(Self.pageSize)", "sort": "full_name", "page": "\(number)"]
         if isUser { query["affiliation"] = "owner" }
         return try await page(isUser ? "/user/repos" : "/orgs/\(owner)/repos", query: query, etag: etag, as: [Repo].self)
     }
 
     func runs(owner: String, repo: String, etag: String?) async throws -> Page<[Run]>? {
         try await page("/repos/\(owner)/\(repo)/actions/runs",
-                       query: ["per_page": "100", "exclude_pull_requests": "true"], etag: etag, as: RunPage.self)
-            .map { Page(value: $0.value.workflowRuns, etag: $0.etag, partial: $0.partial) }
+                       query: ["per_page": "\(Self.pageSize)", "exclude_pull_requests": "true"], etag: etag, as: RunPage.self)
+            .map { $0.map(\.workflowRuns) }
     }
 
     /// 배포 잡이 둘째 쪽 뒤에 있을 수 있어 끝 쪽까지 읽는다. 중간에 실패하면 던져서 배포를 확인하지 못한 것으로 둔다.
@@ -88,17 +102,17 @@ actor GitHubClient {
         // ponytail: 20쪽(잡 2000개)에서 멈춘다. 그보다 큰 실행은 배포를 확인하지 못한 것으로 둔다.
         for number in 1...20 {
             let page = try await page("/repos/\(owner)/\(repo)/actions/runs/\(run)/jobs",
-                                      query: ["per_page": "100", "page": "\(number)"], as: JobPage.self)!.value
+                                      query: ["per_page": "\(Self.pageSize)", "page": "\(number)"], as: JobPage.self)!.value
             all += page.jobs
-            if page.jobs.count < 100 || all.count >= (page.total ?? all.count) { return all }
+            if page.jobs.count < Self.pageSize || all.count >= (page.total ?? all.count) { return all }
         }
         throw APIError.badData
     }
 
     // ponytail: 환경은 한 쪽(100개)만 읽는다. PR마다 환경을 만드는 레포에서 운영 환경이 밀리면 다음 쪽도 읽는다.
     func environments(owner: String, repo: String, etag: String?) async throws -> Page<[String]>? {
-        try await page("/repos/\(owner)/\(repo)/environments", query: ["per_page": "100"], etag: etag, as: EnvironmentPage.self)
-            .map { Page(value: $0.value.environments.map(\.name), etag: $0.etag, partial: $0.partial) }
+        try await page("/repos/\(owner)/\(repo)/environments", query: ["per_page": "\(Self.pageSize)"], etag: etag, as: EnvironmentPage.self)
+            .map { $0.map { $0.environments.map(\.name) } }
     }
 
     /// 새것부터 온다.
@@ -153,7 +167,7 @@ actor GitHubClient {
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-        request.setValue("ci-glance", forHTTPHeaderField: "User-Agent")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         if let etag { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
         return request
     }
@@ -174,21 +188,26 @@ actor GitHubClient {
     }
 
     private func get(_ path: String, query: [String: String] = [:], etag: String? = nil) async throws -> (Data, HTTPURLResponse) {
+        let (data, response) = try await Self.send(Self.request(path, query: query, etag: etag, token: token), session)
+        let now = Date()
+        calls.append((now, response.statusCode != 304))
+        if let rate = Self.rate(response) { rates[path.split(separator: "/").first.map(String.init) ?? ""] = rate }
+        if let error = Self.failure(status: response.statusCode, headers: response.value(forHTTPHeaderField:),
+                                    body: data, now: now) { throw error }
+        // 304를 청하지 않았는데 304가 오면 읽을 값이 없다.
+        if response.statusCode == 304, etag == nil { throw APIError.badData }
+        return (data, response)
+    }
+
+    fileprivate static func send(_ request: URLRequest, _ session: URLSession) async throws -> (Data, HTTPURLResponse) {
         let data: Data, response: URLResponse
         do {
-            (data, response) = try await session.data(for: Self.request(path, query: query, etag: etag, token: token))
+            (data, response) = try await session.data(for: request)
         } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw APIError.cancelled }
             throw APIError.offline
         }
         guard let response = response as? HTTPURLResponse else { throw APIError.badData }
-        let now = Date()
-        calls.append((now, response.statusCode != 304))
-        if let rate = Self.rate(response) { rates[path.split(separator: "/").first.map(String.init) ?? ""] = rate }
-        if let error = Self.failure(status: response.statusCode, headers: { response.value(forHTTPHeaderField: $0) },
-                                    body: data, now: now) { throw error }
-        // 304를 청하지 않았는데 304가 오면 읽을 값이 없다.
-        if response.statusCode == 304, etag == nil { throw APIError.badData }
         return (data, response)
     }
 
@@ -245,7 +264,23 @@ final class RedirectGuard: NSObject, URLSessionTaskDelegate {
     }
 }
 
-/// 앱의 새 판을 찾고 받는다. 레포가 공개라서 토큰을 보내지 않는다. GET만 한다.
+/// 누구나 볼 수 있는 자료를 토큰 없이 받는다. GET만 한다.
+enum PublicFeed {
+    static let session = GitHubClient.makeSession()
+
+    /// `hosts`의 https 주소에만 요청한다.
+    static func fetch(_ url: URL, hosts: [String], session: URLSession = session) async throws -> Data {
+        guard url.scheme == "https", hosts.contains(url.host ?? "") else { throw APIError.denied }
+        var request = URLRequest(url: url)
+        request.setValue(GitHubClient.userAgent, forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await GitHubClient.send(request, session)
+        if let error = GitHubClient.failure(status: response.statusCode, headers: response.value(forHTTPHeaderField:),
+                                            body: data, now: Date()) { throw error }
+        return data
+    }
+}
+
+/// 앱의 새 판을 찾고 받는다.
 enum ReleaseFeed {
     static let repo = "HC-kang/ci-glance"
     static let page = URL(string: "https://github.com/\(repo)/releases/latest")!
@@ -265,53 +300,32 @@ enum ReleaseFeed {
         func asset(_ name: String) -> URL? { assets.first { $0.name == name }?.url }
     }
 
-    static func latest(session: URLSession = GitHubClient.makeSession()) async throws -> Release {
-        let data = try await fetch(URL(string: "https://\(GitHubClient.host)/repos/\(repo)/releases/latest")!, session: session)
+    static func latest() async throws -> Release {
+        let data = try await fetch(URL(string: "https://\(GitHubClient.host)/repos/\(repo)/releases/latest")!)
         guard let release = try? JSONDecoder().decode(Release.self, from: data) else { throw APIError.badData }
         return release
     }
 
     /// 릴리스 파일은 github.com에서 파일 호스트로 넘어간다. 토큰을 보내지 않으므로 넘어가도 된다.
-    static func fetch(_ url: URL, session: URLSession = GitHubClient.makeSession()) async throws -> Data {
-        guard url.scheme == "https", [GitHubClient.host, "github.com"].contains(url.host ?? "") else { throw APIError.denied }
-        var request = URLRequest(url: url)
-        request.setValue("ci-glance", forHTTPHeaderField: "User-Agent")
-        let data: Data, response: URLResponse
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            throw APIError.offline
-        }
-        guard let status = (response as? HTTPURLResponse)?.statusCode else { throw APIError.badData }
-        if let error = GitHubClient.failure(status: status, headers: { (response as? HTTPURLResponse)?.value(forHTTPHeaderField: $0) },
-                                            body: data, now: Date()) { throw error }
-        return data
+    static func fetch(_ url: URL) async throws -> Data {
+        try await PublicFeed.fetch(url, hosts: [GitHubClient.host, "github.com"])
     }
 }
 
-/// GitHub의 상태 페이지. 공개 정보라 토큰을 보내지 않는다. API와 다른 호스트라 호출 한도를 쓰지 않는다. GET만 한다.
+/// GitHub의 상태 페이지. API와 다른 호스트라 호출 한도를 쓰지 않는다.
 enum StatusFeed {
-    static let url = URL(string: "https://www.githubstatus.com/api/v2/incidents/unresolved.json")!
+    static let host = "www.githubstatus.com"
     private struct Page: Decodable { var incidents: [Incident] }
 
-    static func unresolved(session: URLSession = GitHubClient.makeSession()) async throws -> [Incident] {
-        defer { session.finishTasksAndInvalidate() }
-        let (data, response) = try await session.data(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw APIError.badData }
+    static func unresolved(session: URLSession = PublicFeed.session) async throws -> [Incident] {
+        let data = try await PublicFeed.fetch(URL(string: "https://\(host)/api/v2/incidents/unresolved.json")!, hosts: [host], session: session)
         return try JSONDecoder().decode(Page.self, from: data).incidents
     }
 }
 
-/// 실행한 사람의 프로필 사진을 받는다. 공개 그림이라 토큰을 보내지 않는다. GET만 한다.
+/// 실행한 사람의 프로필 사진을 받는다.
 enum AvatarFeed {
     static let host = "avatars.githubusercontent.com"
-    private static let session: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.urlCache = nil
-        config.httpCookieStorage = nil
-        config.timeoutIntervalForRequest = 15
-        return URLSession(configuration: config)
-    }()
 
     /// 받은 주소가 사진 호스트의 https 주소일 때만 쓴다. 목록에 작게 보이므로 40px로 받는다.
     static func url(_ text: String) -> URL? {
@@ -321,9 +335,7 @@ enum AvatarFeed {
     }
 
     static func fetch(_ url: URL) async -> Data? {
-        guard url.scheme == "https", url.host == host,
-              let (data, response) = try? await session.data(from: url),
-              (response as? HTTPURLResponse)?.statusCode == 200, data.count < 200_000 else { return nil }
+        guard let data = try? await PublicFeed.fetch(url, hosts: [host]), data.count < 200_000 else { return nil }
         return data
     }
 }

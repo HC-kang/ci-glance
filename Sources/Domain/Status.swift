@@ -3,7 +3,23 @@ import Foundation
 enum RunState: Equatable {
     case failed, running, queued, waiting, undeployed, deployPending, success, cancelled, skipped
 
-    static let failures: Set<String> = ["failure", "timed_out", "startup_failure"]
+    static func isFailure(_ conclusion: String?) -> Bool {
+        ["failure", "timed_out", "startup_failure"].contains(conclusion)
+    }
+
+    /// GitHub이 준 실행이나 잡의 `status`와 `conclusion`을 읽는다. 배포를 건너뛴 것은 `Status.state`가 따로 본다.
+    init(status: String, conclusion: String?) {
+        switch (status, conclusion) {
+        case ("completed", _) where Self.isFailure(conclusion): self = .failed
+        case ("completed", "success"): self = .success
+        case ("completed", "cancelled"): self = .cancelled
+        case ("completed", "action_required"): self = .waiting
+        case ("completed", _): self = .skipped
+        case ("in_progress", _): self = .running
+        case ("waiting", _): self = .waiting
+        default: self = .queued
+        }
+    }
 
     var label: String {
         switch self {
@@ -45,24 +61,10 @@ struct DeployRule: Equatable {
 enum Status {
     /// `jobs`가 nil이면 배포 잡을 아직 확인하지 못한 것이다.
     static func state(of run: Run, jobs: [Job]?, rule: DeployRule) -> RunState {
-        guard run.isCompleted else {
-            switch run.status {
-            case "in_progress": return .running
-            case "waiting": return .waiting
-            default: return .queued
-            }
-        }
-        let conclusion = run.conclusion ?? ""
-        if RunState.failures.contains(conclusion) { return .failed }
-        switch conclusion {
-        case "success":
-            // PR 실행은 배포 잡을 건너뛰는 것이 정상이다.
-            guard !run.isPullRequest, let jobs, rule.skippedDeploy(jobs) else { return .success }
-            return rule.manualBranches.contains(run.branch) ? .deployPending : .undeployed
-        case "cancelled": return .cancelled
-        case "action_required": return .waiting
-        default: return .skipped
-        }
+        let state = RunState(status: run.status, conclusion: run.conclusion)
+        // PR 실행은 배포 잡을 건너뛰는 것이 정상이다.
+        guard state == .success, !run.isPullRequest, let jobs, rule.skippedDeploy(jobs) else { return state }
+        return rule.manualBranches.contains(run.branch) ? .deployPending : .undeployed
     }
 
     /// 같은 줄기의 실행끼리는 가장 새것이 지금 상태다.
@@ -141,16 +143,37 @@ enum Status {
     }
 }
 
+/// 목록과 알림에 함께 쓰는 범위.
 struct RunFilter: Equatable {
     var branches: Set<String> = []
     var mineOnly = false
     var login = ""
+    var hidden: Set<Status.Line> = []
     var since: Date = .distantPast
 
     func accepts(_ run: Run) -> Bool {
-        (branches.isEmpty || branches.contains(run.branch))
-            && (!mineOnly || run.isMine(login))
+        accepts(branch: run.branch, isMine: run.isMine(login))
             && (!run.isCompleted || run.updatedAt >= since)
+            && (hidden.isEmpty || !hidden.contains(Status.Line(run)))
+    }
+
+    func accepts(_ gap: Gap) -> Bool { accepts(branch: gap.branch, isMine: gap.people.contains(login.lowercased())) }
+
+    private func accepts(branch: String, isMine: Bool) -> Bool {
+        (branches.isEmpty || branches.contains(branch)) && (!mineOnly || isMine)
+    }
+}
+
+/// 여러 화면이 같이 쓰는 말.
+enum Term {
+    static var reviewed: String { L("확인함", "Reviewed") }
+    static var hidden: String { L("안 보기", "Hidden") }
+    static var overdue: String { L("운영 대기", "Overdue") }
+    static var newMerges: String { L("새 병합", "New merges") }
+
+    /// 「실패 2, 도는 중 1」. 0인 것은 뺀다.
+    static func counts(_ items: [(label: String, count: Int)]) -> String {
+        items.filter { $0.count > 0 }.map { "\($0.label) \($0.count)" }.joined(separator: ", ")
     }
 }
 
@@ -223,9 +246,9 @@ enum Glance: Equatable {
         case let .hidden(count, other):
             let label = other == .good ? L("표시한 실행은 성공했습니다", "Visible runs passed")
                 : other == .quiet ? L("표시할 실행이 없습니다", "No runs to show") : other.text
-            return label + ", " + L("안 보기 \(count)", "Hidden \(count)")
+            return "\(label), \(Term.hidden) \(count)"
         case let .reviewed(count, other):
-            return (other?.text ?? L("새로 볼 것이 없습니다", "Nothing new")) + ", " + L("확인함 \(count)", "Reviewed \(count)")
+            return (other?.text ?? L("새로 볼 것이 없습니다", "Nothing new")) + ", \(Term.reviewed) \(count)"
         case .setup: return L("연결할 계정과 조직을 고르지 않았습니다", "No account or organization chosen")
         case .lost: return L("새 정보를 받지 못하고 있습니다", "Not getting updates")
         case .loading: return L("처음 불러오는 중입니다", "Loading for the first time")
@@ -236,9 +259,8 @@ enum Glance: Equatable {
                     [(L("새로 확인하지 못한 레포", "Repos not checked"), repos), (L("배포를 확인하지 못한 실행", "Runs with unchecked deploys"), deploys)]
                 .filter { $0.1 > 0 }.map { L("\($0.0) \($0.1)개", "\($0.0) \($0.1)") }).joined(separator: ", ")
         case let .busy(failed, running, undeployed, waiting, unsure, overdue):
-            return [(L("실패", "Failed"), failed), (L("도는 중", "Running"), running), (L("배포 안 됨", "Not deployed"), undeployed), (L("승인 대기", "Needs approval"), waiting),
-                    (L("운영 대기", "Overdue"), overdue), (L("확인 못 한 레포", "Unchecked repos"), unsure)]
-                .filter { $0.1 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+            return Term.counts([(RunState.failed.label, failed), (RunState.running.label, running), (RunState.undeployed.label, undeployed),
+                                (RunState.waiting.label, waiting), (Term.overdue, overdue), (L("확인 못 한 레포", "Unchecked repos"), unsure)])
         }
     }
 }

@@ -11,7 +11,6 @@ struct RunRow: View, Equatable {
     var hide: () -> Void
     var select: () -> Void
     @Environment(\.colorScheme) private var scheme
-    @State private var hovering = false
 
     private var run: Run { item.run }
     // 목록이 행마다 필요한 값만 넘긴다. 펼친 잡의 변경은 JobList가 따로 관찰한다.
@@ -21,60 +20,29 @@ struct RunRow: View, Equatable {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Button { select(); monitor.toggle(run) } label: {
-                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
-                        .foregroundColor(Style.secondary).imageScale(.small).frame(width: 18, height: 32).contentShape(Rectangle())
-                }
-                .accessibilityLabel("\(run.repo), \(run.branch), \(run.shortTitle), " + (isOpen ? L("잡 접기", "hide jobs") : L("잡 펼치기", "show jobs")))
-                Button { run.url.map(openLink) } label: { summary }
-                    .help(["\(run.repo) / \(run.branch)", "\(run.workflow): \(run.title)", run.starterNote, L("GitHub에서 실행 열기", "Open run on GitHub")]
-                        .compactMap { $0 }.joined(separator: "\n")).disabled(run.url == nil)
-                    .accessibilityLabel(spoken)
-                    .accessibilityHint(L("GitHub 실행 페이지를 엽니다", "Opens the run on GitHub"))
-                    .accessibilityActions {
-                        if item.canReview { Button(reviewLabel, action: review) }
-                        Button(L("계속 안 보기", "Always hide"), action: hide)
-                    }
-                // 나타날 때 옆의 글이 밀리지 않게 자리를 늘 차지하고, 평소에는 흐리게 둔다.
-                if item.canReview {
-                    Button(action: review) {
-                        Image(systemName: item.reviewed ? "arrow.uturn.backward" : "eye")
-                            .font(Style.label).frame(width: 26, height: 26)
-                    }
-                    .opacity(hovering || selected || isOpen ? 1 : 0.48)
-                    .help("\(reviewLabel) (⌘K)")
-                    .accessibilityLabel("\(run.repo), \(run.branch), \(reviewLabel)")
-                }
-            }
-            .buttonStyle(.plain)
-            if isOpen {
-                VStack(alignment: .leading, spacing: Style.gap) {
-                    JobList(monitor: monitor, run: run)
-                    Divider()
-                    Button(action: hide) {
-                        Label(L("계속 안 보기", "Always hide"), systemImage: "eye.slash")
-                    }
-                    .buttonStyle(.borderless).font(Style.detail)
-                    .help(L("같은 레포, 워크플로, 브랜치, PR 여부의 실행과 알림을 숨깁니다 (⇧⌘K)", "Hides runs and notifications of this workflow on this repo and branch. PR runs are separate (⇧⌘K)"))
-                }
-                    .padding(10)
-                    .background(Style.hover, in: RoundedRectangle(cornerRadius: Style.radius))
-                    .padding(.leading, 24).padding(.top, 8)
-            }
+        RowFrame(isOpen: isOpen, selected: selected,
+                 toggleLabel: "\(run.repo), \(run.branch), \(run.shortTitle), " + (isOpen ? L("잡 접기", "hide jobs") : L("잡 펼치기", "show jobs")),
+                 toggle: { select(); monitor.toggle(run) },
+                 review: item.canReview ? .init(reviewed: item.reviewed, subject: "\(run.repo), \(run.branch)", action: review) : nil) {
+            Button { run.url.map(openLink) } label: { summary }
+                .help(["\(run.repo) / \(run.branch)", "\(run.workflow): \(run.title)", run.starterNote, Wording.openRun]
+                    .compactMap { $0 }.joined(separator: "\n")).disabled(run.url == nil)
+                .accessibilityLabel(spoken)
+                .accessibilityHint(L("GitHub 실행 페이지를 엽니다", "Opens the run on GitHub"))
+                .accessibilityActions { actions }
+        } detail: {
+            JobList(monitor: monitor, run: run)
+            Divider()
+            Button(action: hide) { Label(Wording.hide, systemImage: "eye.slash") }
+                .buttonStyle(.borderless).font(Style.detail)
+                .help(L("같은 레포, 워크플로, 브랜치, PR 여부의 실행과 알림을 숨깁니다 (⇧⌘K)", "Hides runs and notifications of this workflow on this repo and branch. PR runs are separate (⇧⌘K)"))
         }
-        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, Style.gap)
-        .background {
-            if hovering {
-                RoundedRectangle(cornerRadius: Style.radius).fill(Style.hover)
-            }
-        }
-        .onHover { hovering = $0 }
-        .contextMenu {
-            if item.canReview { Button(reviewLabel, action: review) }
-            Button(L("계속 안 보기", "Always hide"), action: hide)
-        }
+        .contextMenu { actions }
+    }
+
+    @ViewBuilder private var actions: some View {
+        if item.canReview { Button(Wording.review(item.reviewed), action: review) }
+        Button(Wording.hide, action: hide)
     }
 
     private var summary: some View {
@@ -83,22 +51,15 @@ struct RunRow: View, Equatable {
             VStack(alignment: .leading, spacing: Style.tight) {
                 if isOpen {
                     Text(run.repo).fontWeight(.semibold)
-                    branch
+                    Tag(run.branch)
                 } else {
                     HStack(spacing: 6) {
                         Text(run.repo).fontWeight(.semibold).lineLimit(1).layoutPriority(1)
-                        branch
-                            .lineLimit(1).truncationMode(.middle)
+                        Tag(run.branch).lineLimit(1).truncationMode(.middle)
                     }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if let starter = run.starter {
-                        HStack(spacing: 4) {
-                            Avatar(url: run.avatar).alignmentGuide(.firstTextBaseline) { $0.height * 0.78 }
-                            Text(starter).fontWeight(.medium).foregroundColor(.primary.opacity(0.75)).lineLimit(1).truncationMode(.tail)
-                        }
-                        .frame(maxWidth: 120, alignment: .leading).fixedSize()
-                    }
+                    if let starter = run.starter { Person(login: starter, avatar: run.avatar) }
                     Text("\(run.workflow): \(run.shortTitle)")
                         .lineLimit(isOpen ? nil : 1).truncationMode(.middle)
                 }
@@ -118,15 +79,6 @@ struct RunRow: View, Equatable {
         }
         .contentShape(Rectangle())
     }
-
-    private var branch: some View {
-        Text(run.branch)
-            .font(Style.code).foregroundColor(Style.secondary)
-            .padding(.horizontal, 5).padding(.vertical, 1)
-            .background(Style.hover, in: RoundedRectangle(cornerRadius: 4))
-    }
-
-    private var reviewLabel: String { Wording.review(item.reviewed) }
 
     private func review() { monitor.toggleReview(item) }
 
@@ -210,8 +162,7 @@ private struct LogBox: View {
             .onAppear { proxy.scrollTo("log", anchor: .bottom) }
         }
         .frame(height: 170)
-        .background(Style.surface, in: RoundedRectangle(cornerRadius: Style.radius))
-
+        .card(Style.surface)
     }
 }
 

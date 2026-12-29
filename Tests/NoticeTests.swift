@@ -15,13 +15,13 @@ func noticeTests() async {
     var named = run
     named.title = named.workflow
     equal("워크플로 이름과 제목이 같으면 한 번만 쓴다", RunAlert.failed(named, jobs: [job("deploy")]).body(rule: rule), "main, 배포\n실패한 잡: deploy")
+    let failed = RunAlert.failed(run).banner(rule: rule), recovered = RunAlert.recovered(run).banner(rule: rule)
+    equal("실패 알림에만 소리를 내고, 누르면 실행을 연다", [failed.hasSound, recovered.hasSound, failed.url == run.url, failed.id == "\(run.id)-1"], [true, false, true, true])
     equal("여럿이면 나머지 수를 쓴다", body([job("lint"), job("test"), job("e2e")])[1], "실패한 잡: lint 외 2개")
     equal("긴 단계 이름은 줄인다", body([job("local", step: String(repeating: "가", count: 80))])[1].count, "실패한 잡: local (단계: )".count + 50)
 
-    let suite = "ci-glance-notice-tests"
-    let defaults = UserDefaults(suiteName: suite)!
-    defaults.removePersistentDomain(forName: suite)
-    defer { defaults.removePersistentDomain(forName: suite); Monitor.detailWait = 10 }
+    let (defaults, clean) = scratchDefaults("notice")
+    defer { clean(); Monitor.detailWait = 10 }
     var clock = t0, runs: [String] = [], jobs = FakeGitHub.Reply(), slow = 0.0, remaining = 5000
     func serve() {
         let list = runs.joined(separator: ","), jobs = jobs, slow = slow
@@ -34,8 +34,7 @@ func noticeTests() async {
             return .init(headers: rate, body: "{\"workflow_runs\":[\(list)]}")
         }
     }
-    let monitor = Monitor(defaults: defaults, now: { clock }, token: { _ in "secret-token" }, makeClient: FakeGitHub.client)
-    monitor.fetchIncidents = { [] }
+    let monitor = fakeMonitor(defaults, now: { clock })
     var sent: [String] = []
     monitor.onAlert = { sent += $0.map { $0.body(rule: rule).components(separatedBy: "\n").dropFirst().first ?? "" } }
     monitor.prefs = Prefs(account: "dana", owner: "maple-works", watchReleases: false)
