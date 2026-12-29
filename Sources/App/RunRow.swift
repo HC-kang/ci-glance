@@ -29,7 +29,7 @@ struct RunRow: View, Equatable {
                 }
                 .accessibilityLabel("\(run.repo), \(run.branch), \(run.shortTitle), " + (isOpen ? L("잡 접기", "hide jobs") : L("잡 펼치기", "show jobs")))
                 Button { run.url.map(openLink) } label: { summary }
-                    .help(["\(run.repo) / \(run.branch)", "\(run.workflow): \(run.title)", run.starterNote, L("GitHub에서 실행 열기", "Open run on GitHub")]
+                    .help(["\(run.repo) / \(run.branch)", "\(run.workflow): \(run.merge?.title ?? run.title)", run.starterNote, L("GitHub에서 실행 열기", "Open run on GitHub")]
                         .compactMap { $0 }.joined(separator: "\n")).disabled(run.url == nil)
                     .accessibilityLabel(spoken)
                     .accessibilityHint(L("GitHub 실행 페이지를 엽니다", "Opens the run on GitHub"))
@@ -64,11 +64,10 @@ struct RunRow: View, Equatable {
                     .padding(.leading, 24).padding(.top, 8)
             }
         }
-        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, Style.gap)
+        .padding(.leading, 8).padding(.trailing, 14).padding(.vertical, isBrief ? 0 : Style.gap)
         .background {
-            if hovering {
-                RoundedRectangle(cornerRadius: Style.radius).fill(Style.hover)
-            }
+            if isBrief { RoundedRectangle(cornerRadius: Style.radius).fill(Style.ink(.running, scheme).opacity(0.08)) }
+            if hovering { RoundedRectangle(cornerRadius: Style.radius).fill(Style.hover) }
         }
         .onHover { hovering = $0 }
         .contextMenu {
@@ -77,50 +76,86 @@ struct RunRow: View, Equatable {
         }
     }
 
-    private var summary: some View {
+    /// 도는 동안에는 어느 브랜치가 어디로 가는지만 한 줄로 보인다. 펼치면 다른 줄과 같다.
+    private var isBrief: Bool { item.isActive && !isOpen }
+
+    @ViewBuilder private var summary: some View {
+        if isBrief { brief } else { full }
+    }
+
+    private var brief: some View {
         HStack(spacing: 10) {
-            StatusGlyph(state: item.state, current: !item.reviewed && (item.isCurrent || item.isActive))
-            VStack(alignment: .leading, spacing: Style.tight) {
-                if isOpen {
-                    Text(run.repo).fontWeight(.semibold)
-                    branch
+            StatusGlyph(state: item.state)
+            Text(run.repo).fontWeight(.semibold).lineLimit(1).truncationMode(.middle).frame(width: 128, alignment: .leading)
+            route.frame(maxWidth: .infinity, alignment: .leading)
+            starter.font(Style.detail).foregroundColor(Style.secondary).frame(width: 122, alignment: .leading)
+            Group {
+                if item.state == .running, !lost {
+                    duration.fontWeight(.semibold).foregroundColor(Style.ink(.running, scheme))
                 } else {
-                    HStack(spacing: 6) {
-                        Text(run.repo).fontWeight(.semibold).lineLimit(1).layoutPriority(1)
-                        branch
-                            .lineLimit(1).truncationMode(.middle)
-                    }
+                    Text(stateText).foregroundColor(Style.secondary)
                 }
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if let starter = run.starter {
-                        HStack(spacing: 4) {
-                            Avatar(url: run.avatar).alignmentGuide(.firstTextBaseline) { $0.height * 0.78 }
-                            Text(starter).fontWeight(.medium).foregroundColor(.primary.opacity(0.75)).lineLimit(1).truncationMode(.tail)
-                        }
-                        .frame(maxWidth: 120, alignment: .leading).fixedSize()
-                    }
-                    Text("\(run.workflow): \(run.shortTitle)")
-                        .lineLimit(isOpen ? nil : 1).truncationMode(.middle)
-                }
-                .font(Style.detail).foregroundColor(Style.secondary)
             }
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: Style.tight) {
-                Text(stateText).font(item.needsAttention ? Style.label : Style.detail)
-                    .foregroundColor(item.needsAttention && !item.isActive ? Style.ink(item.state, scheme) : Style.secondary)
-                HStack(spacing: 6) {
-                    Text(time)
-                    duration
-                }
-                .font(Style.caption).foregroundColor(Style.secondary).monospacedDigit()
-            }
-            .fixedSize()
+            .font(Style.detail).monospacedDigit().multilineTextAlignment(.trailing).lineLimit(1).fixedSize().frame(minWidth: 50, alignment: .trailing)
         }
         .contentShape(Rectangle())
     }
 
+    private var full: some View {
+        HStack(spacing: 10) {
+            StatusGlyph(state: item.state, current: !item.reviewed && (item.isCurrent || item.isActive))
+            VStack(alignment: .leading, spacing: Style.tight) {
+                HStack(alignment: .firstTextBaseline, spacing: Style.gap) {
+                    Text(run.headline).font(.body.weight(.semibold)).foregroundColor(.primary)
+                        .lineLimit(isOpen ? nil : 1).truncationMode(.tail).multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                    Text(stateText).font(item.needsAttention ? Style.label : Style.detail)
+                        .foregroundColor(item.needsAttention && !item.isActive ? Style.ink(item.state, scheme) : Style.secondary).fixedSize()
+                }
+                HStack(spacing: 6) {
+                    Text(run.repo).fontWeight(.medium).foregroundColor(.primary.opacity(0.75)).lineLimit(1).layoutPriority(1)
+                    route
+                    Spacer(minLength: 0)
+                    Text(time).font(Style.caption).monospacedDigit().fixedSize()
+                }
+                HStack(spacing: 6) {
+                    starter.layoutPriority(1)
+                    Text(origin).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 0)
+                    duration.font(Style.caption).monospacedDigit().fixedSize()
+                }
+            }
+            .font(Style.detail).foregroundColor(Style.secondary)
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var origin: String {
+        [run.cause, run.workflow == run.headline ? nil : run.workflow].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    @ViewBuilder private var starter: some View {
+        if let name = run.starter {
+            HStack(spacing: 4) {
+                Avatar(url: run.avatar)
+                Text(name).fontWeight(.medium).foregroundColor(.primary.opacity(0.75)).lineLimit(1).truncationMode(.tail)
+            }
+        }
+    }
+
+    /// 배포하는 실행은 병합한 브랜치와 환경을, 나머지는 실행이 돈 브랜치를 보인다.
+    private var route: some View {
+        HStack(spacing: 6) {
+            branch.lineLimit(1).truncationMode(.middle)
+            if !item.environments.isEmpty {
+                Image(systemName: "arrow.right").font(.system(size: 10, weight: .semibold)).foregroundColor(Style.secondary)
+                ForEach(item.environments, id: \.self) { EnvironmentBadge(environment: $0) }
+            }
+        }
+    }
+
     private var branch: some View {
-        Text(run.branch)
+        Text(item.environments.isEmpty ? run.branch : run.source ?? run.branch)
             .font(Style.code).foregroundColor(Style.secondary)
             .padding(.horizontal, 5).padding(.vertical, 1)
             .background(Style.hover, in: RoundedRectangle(cornerRadius: 4))
@@ -144,7 +179,7 @@ struct RunRow: View, Equatable {
     }
 
     private var spoken: String {
-        [stateText, run.repo, run.branch, run.workflow, run.title, run.starterNote, time, run.duration.map(Format.duration)]
+        [stateText, run.headline, run.repo, run.branch, item.environments.isEmpty ? nil : L("배포 환경 ", "deploys to ") + item.environments.map(\.name).joined(separator: ", "), run.workflow, run.starterNote, time, run.duration.map(Format.duration)]
             .compactMap { $0 }.joined(separator: ", ")
     }
 }

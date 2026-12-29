@@ -22,6 +22,8 @@ struct Run: Equatable, Identifiable {
     var avatar: URL?
     /// 이 실행이 돈 커밋.
     var sha: String?
+    /// 이 실행이 돈 커밋이 병합 커밋이면 그 내용.
+    var merge: MergeNote?
 
     /// 이 시도를 시작한 사람. 다시 돌린 실행은 처음 실행한 사람과 다를 수 있다.
     var starter: String? { triggeredBy ?? actor }
@@ -104,8 +106,9 @@ extension Run: Decodable {
         case runAttempt = "run_attempt", runNumber = "run_number", workflowId = "workflow_id"
         case displayTitle = "display_title", headBranch = "head_branch", headSha = "head_sha", htmlUrl = "html_url"
         case createdAt = "created_at", runStartedAt = "run_started_at", updatedAt = "updated_at"
-        case triggeringActor = "triggering_actor", headRepository = "head_repository"
+        case triggeringActor = "triggering_actor", headRepository = "head_repository", headCommit = "head_commit"
     }
+    private struct HeadCommit: Decodable { var message: String? }
     private struct RepoRef: Decodable {
         private enum CodingKeys: String, CodingKey { case name, fullName = "full_name" }
         var name: String
@@ -131,6 +134,8 @@ extension Run: Decodable {
         actor = actorAccount?.login
         triggeredBy = trigger?.login
         sha = try c.decodeIfPresent(String.self, forKey: .headSha)
+        // push 말고는 제목이 따로 있다. PR 실행의 커밋은 기본 브랜치를 당겨 온 병합일 수도 있다.
+        merge = event != "push" ? nil : try c.decodeIfPresent(HeadCommit.self, forKey: .headCommit)?.message.flatMap(MergeNote.init)
         avatar = (trigger ?? actorAccount)?.avatar.flatMap(AvatarFeed.url)
         url = try c.decodeIfPresent(String.self, forKey: .htmlUrl).flatMap(GitHubLink.url)
         let base = try c.decode(RepoRef.self, forKey: .repository)

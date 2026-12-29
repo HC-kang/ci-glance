@@ -25,7 +25,7 @@ enum Style {
 
     // primer/primitives의 fgColor 값. 선택과 키보드 초점은 macOS 강조색을 유지한다.
     enum Ink {
-        case danger, attention, success, muted
+        case danger, attention, success, muted, accent, done, teal
 
         func color(_ scheme: ColorScheme) -> Color {
             Color(nsColor: nsColor(dark: scheme == .dark))
@@ -38,10 +38,24 @@ enum Style {
             case .attention: rgb = dark ? 0xd29922 : 0x9a6700
             case .success: rgb = dark ? 0x3fb950 : 0x1a7f37
             case .muted: rgb = dark ? 0x9198a1 : 0x59636e
+            case .accent: rgb = dark ? 0x4493f8 : 0x0969da
+            case .done: rgb = dark ? 0xab7df8 : 0x8250df
+            case .teal: rgb = dark ? 0x39c5cf : 0x1b7c83
             }
             return NSColor(srgbRed: CGFloat(rgb >> 16) / 255,
                          green: CGFloat((rgb >> 8) & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: 1)
         }
+    }
+
+    static func ink(_ kind: DeployEnvironment.Kind) -> Color {
+        let ink: Ink
+        switch kind {
+        case .development: ink = .teal
+        case .other: ink = .muted
+        case .staging: ink = .accent
+        case .production: ink = .done
+        }
+        return Color(nsColor: NSColor(name: nil) { ink.nsColor(dark: $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua) })
     }
 
     static func ink(_ state: RunState, _ scheme: ColorScheme) -> Color {

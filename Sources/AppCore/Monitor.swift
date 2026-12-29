@@ -153,10 +153,35 @@ final class Monitor: ObservableObject {
         let hidden = prefs.hiddenKeys
         let result = Status.items(runs, jobs: jobs, rule: prefs.deployRule, reviews: prefs.reviews)
             .filter { filter.accepts($0.run) && (hidden.isEmpty || !hidden.contains(Status.Line($0.run))) }
+            .map(withEnvironments(runs, jobs: jobs))
         // 서버가 304를 돌려줘도 기간을 벗어난 실행은 다음 조회에서 빠져야 한다.
         let first = result.lazy.filter { $0.run.isCompleted }.map { $0.run.updatedAt }.min()
         itemCache = (date, first?.addingTimeInterval(window) ?? .distantFuture, result)
         return result
+    }
+
+    private struct Workflow: Hashable { var repo: String, id: Int }
+
+    /// 브랜치가 배포하던 환경을 실행에 붙인다. 배포 잡이 없는 워크플로(검사, 분석)는 같은 브랜치에서 돌아도 배포가 아니다.
+    private func withEnvironments(_ runs: [Run], jobs: [Int: [Job]]) -> (Status.Item) -> Status.Item {
+        guard prefs.watchReleases else { return { $0 } }
+        let rule = prefs.deployRule, production = Prefs.list(prefs.releaseEnvironments), releases = releases
+        var deploys: [Workflow: Bool] = [:]
+        if !rule.keywords.isEmpty {
+            for run in runs where !run.isPullRequest {
+                guard let jobs = jobs[run.id] else { continue }
+                let workflow = Workflow(repo: run.repo, id: run.workflowID)
+                deploys[workflow] = deploys[workflow] == true || !rule.deployJobs(jobs).isEmpty
+            }
+        }
+        return { item in
+            var item = item
+            let run = item.run
+            guard !run.isPullRequest, deploys[Workflow(repo: run.repo, id: run.workflowID)] != false,
+                  let names = releases[run.repo]?.routes[run.branch] else { return item }
+            item.environments = names.map { DeployEnvironment($0, production: production) }.sorted()
+            return item
+        }
     }
 
     /// 확인한 실행도 남겨서 지난 실행의 잡을 읽는 범위가 바뀌지 않게 한다.
@@ -722,7 +747,7 @@ final class Monitor: ObservableObject {
         }
         .sorted { ($0.repo.pushedAt ?? .distantPast) > ($1.repo.pushedAt ?? .distantPast) }.prefix(12).map(\.repo)
         guard !due.isEmpty else { return }
-        let before = (gaps, unsureReleases, coveredBranches)
+        let before = (gaps, unsureReleases, coveredBranches), routes = releases.mapValues(\.routes)
         for start in stride(from: 0, to: due.count, by: 6) {
             _ = try await slowdown(client)
             try await withThrowingTaskGroup(of: (String, Result<ReleaseState, Error>).self) { group in
@@ -751,7 +776,9 @@ final class Monitor: ObservableObject {
             }
         }
         gapCache = nil
-        if before != (gaps, unsureReleases, coveredBranches) { objectWillChange.send() }
+        let moved = routes != releases.mapValues(\.routes)
+        if moved { itemCache = nil }
+        if moved || before != (gaps, unsureReleases, coveredBranches) { objectWillChange.send() }
     }
 
     /// 시간이 지나는 것만으로 넘기므로 새 응답이 없어도 순환마다 본다.
@@ -853,7 +880,7 @@ final class Monitor: ObservableObject {
             details[RunKey(run)] = demo.jobs[run.id].map { .loaded($0) }
         }
         releases = demo.releases
-        expandedGaps = demo.releases["orchard-api"] == nil ? [] : ["orchard-api/prod"]
+        expandedGaps = demo.releases["orchard-api"]?.tracks.isEmpty ?? true ? [] : ["orchard-api/prod"]
         gapCache = nil
         prefs = demo.prefs
         login = Demo.login

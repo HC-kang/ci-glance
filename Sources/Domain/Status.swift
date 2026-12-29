@@ -37,8 +37,12 @@ struct DeployRule: Equatable {
     /// 배포 잡이 있는데 모두 건너뛰었는가. 하나라도 돌았으면 배포한 것으로 본다.
     /// 서버마다 잡을 나눈 워크플로는 성공한 배포에서도 일부 잡을 건너뛴다.
     func skippedDeploy(_ jobs: [Job]) -> Bool {
-        let deploys = jobs.filter { job in keywords.contains { job.name.localizedCaseInsensitiveContains($0) } }
+        let deploys = deployJobs(jobs)
         return !deploys.isEmpty && deploys.allSatisfy { $0.conclusion == "skipped" }
+    }
+
+    func deployJobs(_ jobs: [Job]) -> [Job] {
+        jobs.filter { job in keywords.contains { job.name.localizedCaseInsensitiveContains($0) } }
     }
 }
 
@@ -87,6 +91,8 @@ enum Status {
         var isActive: Bool { state.rank == 1 }
         var canReview: Bool { isCurrent && (state == .failed || state == .undeployed) }
         var reviewed = false
+        /// 이 실행이 배포하는 환경. 배포하지 않거나 모르면 비어 있다.
+        var environments: [DeployEnvironment] = []
         var needsAttention: Bool { !reviewed && (isActive || isCurrent && state.rank < 3) }
     }
 

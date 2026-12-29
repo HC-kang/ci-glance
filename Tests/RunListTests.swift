@@ -17,14 +17,14 @@ func runListTests() {
     equal("PR 번호와 브랜치를 함께 찾는다", matches("#127 develop"), ["module-119"])
     equal("없는 검색어는 빈 목록을 돌려준다", matches("not-matched"), [])
     let folded = RunList(items, expanded: [])
-    equal("실패와 배포 안 됨을 먼저 보인다", folded.rows.prefix(2).compactMap { row -> RunState? in
+    equal("도는 것 다섯 개와 묶음 다음에 실패와 배포 안 됨을 보인다", folded.rows.dropFirst(6).prefix(2).compactMap { row -> RunState? in
         if case let .run(item) = row { return item.state }
         return nil
     }, [.failed, .undeployed])
     equal("묶음마다 수를 보인다", folded.rows.compactMap { row -> Int? in
         if case let .group(_, count) = row { return count }
         return nil
-    }, [17, 14])
+    }, [12, 14])
     equal("지난 실행 생략 수", folded.omitted, items.count - 19 - 100)
     equal("더 보면 남은 실행이 모두 나온다", RunList(items, expanded: [], limit: 200).omitted, 0)
     equal("확인한 것이 없으면 비어 있다", monitor.reviewedItems.count, 0)
@@ -38,8 +38,9 @@ func runListTests() {
         if case .run = $0 { return true }
         return false
     }), Set(monitor.shownItems.map { .run($0.id) }))
-    equal("아래로 묶음까지 이동한다", folded.move(from: folded.rows[1].id, by: 1), .group(.active))
-    equal("접은 실행은 건너뛴다", folded.move(from: .group(.pending), by: -1), .group(.active))
+    equal("구역의 시작", [folded.activeStart, folded.attentionStart], [folded.rows[0].id, folded.rows[6].id])
+    equal("아래로 묶음까지 이동한다", folded.move(from: folded.rows[4].id, by: 1), .group(.active))
+    equal("접은 실행은 건너뛴다", folded.move(from: folded.attentionStart, by: -1), .group(.active))
     equal("빈 목록에서 이동한다", RunList([], expanded: []).move(from: nil, by: 1), nil)
     equal("배포 대기 묶음은 최근 실행에 둔다", folded.recentStart, .group(.pending))
     let good = Monitor(demo: true)
@@ -47,6 +48,7 @@ func runListTests() {
     let quiet = RunList(good.items, expanded: [])
     equal("배포 대기 한 건은 원래 순서에 둔다", quiet.rows.map(\.id), good.items.map { .run($0.id) })
     equal("모두 성공이면 최근 실행으로 시작한다", quiet.recentStart, quiet.rows.first?.id)
+    equal("도는 것과 볼 것이 없으면 그 구역도 없다", [quiet.activeStart, quiet.attentionStart], [nil, nil])
     var run = makeRun(1, "success")
     run.title = "Merge pull request #9 from demo/fix/a"
     equal("포크의 PR은 번호와 출처를 남긴다", run.shortTitle, "#9  demo/fix/a")
@@ -88,7 +90,8 @@ func priorityTests() {
     }
     let folded = RunList(items, expanded: [])
     equal("숨긴 상태 이름만 한 번씩 표시한다", folded.title(.more, open: false), "실패, 배포 안 됨, 승인 대기 더 보기")
-    if case let .group(.more, count) = folded.rows[5] {
+    // 도는 실행 한 건이 맨 위에 있다.
+    if case let .group(.more, count) = folded.rows[6] {
         equal("처음 다섯 건을 뺀다", count, 17)
     } else { check("더 보기 줄이 있다", false) }
     equal("메뉴 막대는 접힌 실패도 센다", monitor.glance.badge.count, 20)

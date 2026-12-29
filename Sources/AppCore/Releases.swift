@@ -39,6 +39,9 @@ struct ReleaseState {
     var environments: [String]?
     var environmentsTag: String?
     var environmentsAt = Date.distantPast
+    /// 브랜치마다 배포한 환경의 이름. 배포 기록에서 배운다.
+    var routes: [String: [String]] = [:]
+    var routesTag: String?
     var tracks: [String: Track] = [:]
     var triedAt: Date?
     var failures = 0
@@ -54,6 +57,12 @@ struct ReleaseState {
             if let page = try await client.environments(owner: owner, repo: repo.name, etag: environmentsTag) {
                 next.environments = page.value
                 next.environmentsTag = page.etag
+            }
+            // 브랜치와 환경의 짝은 거의 바뀌지 않으므로 환경과 함께 한 시간마다 본다.
+            let existing = next.environments ?? []
+            if !existing.isEmpty, let page = try await client.deployments(owner: owner, repo: repo.name, etag: routesTag) {
+                next.routes = DeployEnvironment.routes(page.value, existing: existing)
+                next.routesTag = page.etag
             }
             next.environmentsAt = now
         }
